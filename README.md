@@ -16,14 +16,13 @@ A Music Assistant plugin that maintains a library playlist of new, unfinished ep
 - **Per-podcast playlist**: Each podcast can sync into a different playlist instead of the main playlist - to manage multiple playlists for different podcast topics.
 - **Automatic cleanup**: Episodes are removed from the managed playlists when they are played to completion.
 
+> **Note on "scrobble":** the plugin's manifest declares the `scrobble` capability so that Music Assistant sends it playback progress reports. These reports are used only to detect when an episode has been played to completion, so it can be removed from the playlist. The plugin does not scrobble your listening history to any external service.
+
 ## Installation
 
-This plugin is currently being submitted to the community catalog for easy installation.
-To install it manually:
+**From the Marketplace (recommended):** install **Podcast Playlist** from the Music Assistant Marketplace community catalog. An admin enables the community catalog in the Marketplace settings, accepts the at-your-own-risk notice, and then installs the plugin. Afterwards, add it under **Settings → Plugins → Podcast Playlist**.
 
-1. Clone this repository into your Music Assistant custom providers directory.
-2. Restart Music Assistant.
-3. Add the plugin under **Settings → Plugins → Podcast Playlist**.
+**For development and testing:** run the Music Assistant dev server with this provider repository — for example the **Music Assistant DEV SERVER** app on Home Assistant with *Provider repository* set to `MikaSturm/music-assistant-podcast-playlist`, or the dev server container with `PROVIDER_REPO=MikaSturm/music-assistant-podcast-playlist`.
 
 ## Configuration
 

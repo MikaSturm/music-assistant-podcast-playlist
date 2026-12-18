@@ -34,3 +34,9 @@ jobs:
 
       - name: Type check with mypy
         run: uv run mypy podcast_playlist
+
+  catalog:
+    uses: music-assistant/community-catalog/.github/workflows/check-provider.yml@main
+    with:
+      folder: podcast_playlist
+      channel: nightly

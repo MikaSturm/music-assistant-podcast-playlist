@@ -6,25 +6,30 @@ readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.14"
 authors = [{ name = "MikaSturm" }]
-dependencies = [
-    "music-assistant @ git+https://github.com/music-assistant/server@stable",
-]
+dependencies = []
 
 [dependency-groups]
 dev = [
+    # the server version this provider is developed against
+    "music-assistant @ git+https://github.com/music-assistant/server@stable",
+    { include-group = "sendspin" },
     "pytest>=8.0.0",
     "pytest-asyncio>=0.24.0",
     "ruff>=0.8.0",
     "mypy>=1.14.0",
     "pre-commit>=4.0.0",
 ]
+# the requirements of the server's Sendspin provider, which it starts at every boot;
+# the testing fixture needs them (as in the server's sendspin manifest)
+sendspin = [
+    "aiosendspin[server]==14.0.0",
+    "av==19.0.2",
+    "soxr==1.1.0",
+]
 
-[build-system]
-requires = ["setuptools>=68.0.0"]
-build-backend = "setuptools.build_meta"
-
-[tool.setuptools.packages.find]
-include = ["podcast_playlist*"]
+[tool.uv]
+# the provider is loaded by the server from its folder, never installed as a package
+package = false
 
 [tool.ruff]
 target-version = "py314"
