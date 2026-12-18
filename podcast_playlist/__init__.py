@@ -112,7 +112,7 @@ class PodcastPlaylistProvider(PluginProvider):
                 key=CONF_MANAGED_PLAYLIST,
                 type=ConfigEntryType.STRING,
                 options=[
-                    ConfigValueOption(value=MANAGED_PLAYLIST_CREATE_NEW, title="Create New"),
+                    ConfigValueOption(value=MANAGED_PLAYLIST_CREATE_NEW),
                     *playlist_options,
                 ],
                 default_value=DEFAULT_MANAGED_PLAYLIST,
@@ -124,8 +124,8 @@ class PodcastPlaylistProvider(PluginProvider):
                 key=CONF_DEFAULT_ADD_POSITION,
                 type=ConfigEntryType.STRING,
                 options=[
-                    ConfigValueOption(ADD_POSITION_BOTTOM, title="Bottom (oldest first)"),
-                    ConfigValueOption(ADD_POSITION_TOP, title="Top (newest first)"),
+                    ConfigValueOption(ADD_POSITION_BOTTOM),
+                    ConfigValueOption(ADD_POSITION_TOP),
                 ],
                 default_value=DEFAULT_ADD_POSITION,
                 category="playlist_options",
@@ -147,15 +147,14 @@ class PodcastPlaylistProvider(PluginProvider):
                         key=f"{CONF_ADD_POSITION_PREFIX}{uri_str}",
                         type=ConfigEntryType.STRING,
                         options=[
-                            ConfigValueOption(
-                                ADD_POSITION_DEFAULT, title="Default (use main setting)"
-                            ),
-                            ConfigValueOption(ADD_POSITION_TOP, title="Top (newest first)"),
-                            ConfigValueOption(ADD_POSITION_BOTTOM, title="Bottom (oldest first)"),
+                            ConfigValueOption(ADD_POSITION_DEFAULT),
+                            ConfigValueOption(ADD_POSITION_TOP),
+                            ConfigValueOption(ADD_POSITION_BOTTOM),
                         ],
                         default_value=ADD_POSITION_DEFAULT,
                         category="podcast_options",
-                        label=f"Add position: {podcast_name}",
+                        translation_key="podcast_add_position",
+                        translation_params=[podcast_name],
                     ),
                 )
                 entries.append(
@@ -163,12 +162,13 @@ class PodcastPlaylistProvider(PluginProvider):
                         key=f"{CONF_PLAYLIST_PREFIX}{uri_str}",
                         type=ConfigEntryType.STRING,
                         options=[
-                            ConfigValueOption(value=PLAYLIST_DEFAULT, title="Default"),
+                            ConfigValueOption(value=PLAYLIST_DEFAULT),
                             *playlist_options,
                         ],
                         default_value=PLAYLIST_DEFAULT,
                         category="podcast_options",
-                        label=f"Playlist: {podcast_name}",
+                        translation_key="podcast_playlist",
+                        translation_params=[podcast_name],
                     ),
                 )
 
@@ -232,6 +232,8 @@ class PodcastPlaylistProvider(PluginProvider):
             handler=self.playlist_manager.refresh,
             schedule=TaskSchedule.hourly(every=refresh_interval),
             initial_delay=10,
+            translation_key="refresh_podcast_episodes",
+            translation_owner=self.translation_owner,
         )
         # The scheduled task's initial_delay is ignored when persisted state
         # from a previous run exists (e.g. after a config reload). Trigger an

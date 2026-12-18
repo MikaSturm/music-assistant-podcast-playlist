@@ -1,0 +1,57 @@
+{
+  "background_task": {
+    "refresh_podcast_episodes": "Podcast-Episoden aktualisieren"
+  },
+  "config_entries": {
+    "podcasts": {
+      "label": "Podcasts",
+      "description": "Wähle die Podcasts aus deiner Mediathek aus, die auf neue Episoden überwacht werden sollen."
+    },
+    "refresh_interval": {
+      "label": "Aktualisierungsintervall (Stunden)",
+      "description": "Wie oft die ausgewählten Podcasts auf neue Episoden geprüft werden."
+    },
+    "initial_episode_limit": {
+      "label": "Limit für anfängliche Episoden",
+      "description": "Wenn ein neuer Podcast hinzugefügt wird, werden nur so viele seiner neuesten, noch nicht vollständig abgespielten Episoden zur Wiedergabeliste hinzugefügt wie hier eingestellt – nicht sein gesamter Verlauf."
+    },
+    "managed_playlist": {
+      "label": "Verwaltete Wiedergabeliste",
+      "description": "Wähle aus, welche Wiedergabeliste verwaltet werden soll. Aufgelistet werden nur kompatible Wiedergabelisten (integrierter Anbieter, bearbeitbar und mit Unterstützung für Podcast-Episoden). Wähle „Neu erstellen“, um eine neue Wiedergabeliste zu erstellen.",
+      "options": {
+        "create_new": "Neu erstellen"
+      }
+    },
+    "default_add_position": {
+      "label": "Standardposition beim Hinzufügen",
+      "description": "Legt fest, wo neue Episoden standardmäßig hinzugefügt werden: unten (älteste zuerst, am Ende angehängt) oder oben (neueste zuerst, über die vorhandenen Inhalte verschoben). Einstellungen pro Podcast können dies überschreiben.",
+      "options": {
+        "bottom": "Unten (älteste zuerst)",
+        "top": "Oben (neueste zuerst)"
+      }
+    },
+    "podcast_add_position": {
+      "label": "Position beim Hinzufügen: {0}",
+      "options": {
+        "default": "Standard (Haupteinstellung verwenden)",
+        "top": "Oben (neueste zuerst)",
+        "bottom": "Unten (älteste zuerst)"
+      }
+    },
+    "podcast_playlist": {
+      "label": "Wiedergabeliste: {0}",
+      "options": {
+        "default": "Standard"
+      }
+    }
+  },
+  "config_categories": {
+    "podcast_selection": "Podcast-Auswahl",
+    "playlist_options": "Wiedergabelistenoptionen",
+    "podcast_options": "Optionen pro Podcast"
+  },
+  "manifest": {
+    "name": "Podcast-Wiedergabeliste",
+    "description": "Verwaltet eine Wiedergabeliste in der Mediathek mit neuen, noch nicht vollständig abgespielten Episoden ausgewählter Podcasts. Neue Episoden werden automatisch hinzugefügt und vollständig abgespielte Episoden entfernt."
+  }
+}
