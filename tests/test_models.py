@@ -10,13 +10,17 @@ from podcast_playlist.const import (
     ADD_POSITION_BOTTOM,
     ADD_POSITION_TOP,
     CONF_ADD_POSITION_PREFIX,
+    CONF_INITIAL_EPISODE_LIMIT,
+    CONF_MANAGED_PLAYLIST,
     CONF_PODCASTS,
     CONF_REFRESH_INTERVAL,
     CONF_RSS_FEEDS,
     DEFAULT_ADD_POSITION,
+    DEFAULT_INITIAL_EPISODE_LIMIT,
+    DEFAULT_MANAGED_PLAYLIST,
     DEFAULT_REFRESH_INTERVAL,
-    PLAYLIST_ID,
-    PLAYLIST_NAME,
+    LIBRARY_PLAYLIST_NAME,
+    MANAGED_PLAYLIST_CREATE_NEW,
 )
 from podcast_playlist.models import PlaylistState, PodcastState, TrackedEpisode
 
@@ -44,6 +48,8 @@ def test_playlist_state_serialization() -> None:
                 known_episode_uris=["podcast1://episode/1"],
             )
         },
+        library_playlist_id="42",
+        playlist_choice="42",
     )
 
     data = state.to_dict()
@@ -53,6 +59,8 @@ def test_playlist_state_serialization() -> None:
     assert restored.episodes[0].uri == "podcast1://episode/1"
     assert restored.episodes[0].podcast_name == "Test Podcast"
     assert len(restored.podcasts) == 1
+    assert restored.library_playlist_id == "42"
+    assert restored.playlist_choice == "42"
 
 
 def test_tracked_episode_defaults() -> None:
@@ -85,9 +93,13 @@ def test_const_values() -> None:
     assert ADD_POSITION_BOTTOM == "bottom"
     assert DEFAULT_ADD_POSITION == ADD_POSITION_TOP
     assert DEFAULT_REFRESH_INTERVAL == 1
-    assert PLAYLIST_ID == "new_episodes"
-    assert PLAYLIST_NAME == "Podcast Playlist"
+    assert DEFAULT_INITIAL_EPISODE_LIMIT == 5
+    assert LIBRARY_PLAYLIST_NAME == "Podcast Playlist"
     assert CONF_PODCASTS == "podcasts"
     assert CONF_RSS_FEEDS == "rss_feeds"
     assert CONF_ADD_POSITION_PREFIX == "add_position_"
     assert CONF_REFRESH_INTERVAL == "refresh_interval"
+    assert CONF_INITIAL_EPISODE_LIMIT == "initial_episode_limit"
+    assert CONF_MANAGED_PLAYLIST == "managed_playlist"
+    assert MANAGED_PLAYLIST_CREATE_NEW == "create_new"
+    assert DEFAULT_MANAGED_PLAYLIST == MANAGED_PLAYLIST_CREATE_NEW

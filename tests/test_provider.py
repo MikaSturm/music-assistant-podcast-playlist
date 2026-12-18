@@ -8,10 +8,12 @@ import pytest
 
 from podcast_playlist.const import (
     CONF_ADD_POSITION_PREFIX,
+    CONF_INITIAL_EPISODE_LIMIT,
+    CONF_MANAGED_PLAYLIST,
+    CONF_PLAYLIST_PREFIX,
     CONF_PODCASTS,
     CONF_REFRESH_INTERVAL,
     CONF_RSS_FEEDS,
-    CONF_SYNC_LIBRARY_PLAYLIST,
     DEFAULT_ADD_POSITION,
     DEFAULT_REFRESH_INTERVAL,
 )
@@ -30,6 +32,8 @@ def mock_mass() -> MagicMock:
     mass.music = AsyncMock()
     mass.music.podcasts = AsyncMock()
     mass.music.podcasts.library_items = AsyncMock(return_value=[])
+    mass.music.playlists = AsyncMock()
+    mass.music.playlists.library_items = AsyncMock(return_value=[])
     return mass
 
 
@@ -68,13 +72,14 @@ async def test_provider_config_entries(
     assert CONF_PODCASTS in keys
     assert CONF_RSS_FEEDS in keys
     assert CONF_REFRESH_INTERVAL in keys
-    assert CONF_SYNC_LIBRARY_PLAYLIST in keys
+    assert CONF_INITIAL_EPISODE_LIMIT in keys
+    assert CONF_MANAGED_PLAYLIST in keys
 
 
 async def test_provider_per_podcast_config_entries(
     mock_mass: MagicMock, mock_manifest: MagicMock, mock_config: MagicMock
 ) -> None:
-    """Test that per-podcast add position entries are generated for selected podcasts."""
+    """Test that per-podcast entries are generated for selected podcasts."""
     from podcast_playlist import PodcastPlaylistProvider, SUPPORTED_FEATURES
 
     # Simulate two selected podcasts
@@ -107,6 +112,8 @@ async def test_provider_per_podcast_config_entries(
     # Should have per-podcast entries
     assert f"{CONF_ADD_POSITION_PREFIX}library://podcast/1" in keys
     assert f"{CONF_ADD_POSITION_PREFIX}library://podcast/2" in keys
+    assert f"{CONF_PLAYLIST_PREFIX}library://podcast/1" in keys
+    assert f"{CONF_PLAYLIST_PREFIX}library://podcast/2" in keys
 
 
 async def test_provider_supported_features() -> None:
@@ -115,5 +122,8 @@ async def test_provider_supported_features() -> None:
 
     from podcast_playlist.const import SUPPORTED_FEATURES
 
-    assert ProviderFeature.BROWSE in SUPPORTED_FEATURES
+    # SCROBBLE is required to receive playback progress reports.
+    # BROWSE must not be present: the provider no longer exposes a
+    # virtual playlist, it only maintains a library playlist.
     assert ProviderFeature.SCROBBLE in SUPPORTED_FEATURES
+    assert ProviderFeature.BROWSE not in SUPPORTED_FEATURES

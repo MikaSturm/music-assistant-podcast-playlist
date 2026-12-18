@@ -1,7 +1,7 @@
 """Playlist manager for the Podcast Playlist provider.
 
-Handles fetching episodes from selected podcasts, maintaining the playlist
-of unfinished episodes, and detecting finished episodes.
+Handles fetching episodes from selected podcasts, maintaining the library
+playlist of unfinished episodes, and detecting finished episodes.
 """
 
 from __future__ import annotations
@@ -11,41 +11,53 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from music_assistant_models.enums import MediaType
-from music_assistant_models.errors import MediaNotFoundError
 from music_assistant_models.media_items import (
-    BrowseFolder,
-    ItemMapping,
-    MediaItemMetadata,
     Playlist,
     Podcast,
     PodcastEpisode,
-    ProviderMapping,
 )
 
 from .const import (
     ADD_POSITION_BOTTOM,
     CACHE_KEY_TRACKED_EPISODES,
     CONF_ADD_POSITION_PREFIX,
+    CONF_INITIAL_EPISODE_LIMIT,
+    CONF_MANAGED_PLAYLIST,
+    CONF_PLAYLIST_PREFIX,
     CONF_PODCASTS,
     CONF_RSS_FEEDS,
-    CONF_SYNC_LIBRARY_PLAYLIST,
     DEFAULT_ADD_POSITION,
-    DEFAULT_SYNC_LIBRARY_PLAYLIST,
+    DEFAULT_INITIAL_EPISODE_LIMIT,
+    DEFAULT_MANAGED_PLAYLIST,
     DOMAIN,
     LIBRARY_PLAYLIST_NAME,
     LIBRARY_PLAYLIST_PROVIDER,
+    MANAGED_PLAYLIST_CREATE_NEW,
     MAX_EPISODES_PER_PODCAST,
-    PLAYLIST_ID,
-    PLAYLIST_NAME,
+    PLAYLIST_DEFAULT,
 )
 from .models import PlaylistState, PodcastState, TrackedEpisode
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from music_assistant_models.media_items import MediaItemType
-
     from . import PodcastPlaylistProvider
+
+
+def is_compatible_playlist(playlist: Playlist) -> bool:
+    """Return whether a playlist can be managed by this plugin.
+
+    A playlist is compatible when it lives on the builtin provider, is
+    editable, and supports podcast episodes. Anything else (e.g. a
+    playlist of a music service, a read-only playlist, or a track-only
+    playlist) must not be managed.
+    """
+    if not playlist.is_editable:
+        return False
+    if MediaType.PODCAST_EPISODE not in playlist.supported_mediatypes:
+        return False
+    return any(
+        mapping.provider_domain == LIBRARY_PLAYLIST_PROVIDER
+        for mapping in playlist.provider_mappings
+    )
 
 
 class PlaylistManager:
@@ -104,14 +116,11 @@ class PlaylistManager:
 
             await self._save_state()
 
-            # Sync to library playlist if enabled
-            if self.provider.get_config_value(
-                CONF_SYNC_LIBRARY_PLAYLIST, DEFAULT_SYNC_LIBRARY_PLAYLIST
-            ):
-                await self._sync_library_playlist()
+            # Sync tracked episodes to their target playlists
+            await self._sync_library_playlists()
 
             self.logger.debug(
-                "Refresh complete, playlist has %d episodes", len(self._state.episodes)
+                "Refresh complete, %d episodes tracked", len(self._state.episodes)
             )
 
     def _get_configured_podcast_uris(self) -> list[str]:
@@ -145,10 +154,13 @@ class PlaylistManager:
             position_key, DEFAULT_ADD_POSITION
         )
 
-        # Get or create podcast state
+        # Get or create podcast state.
+        # A podcast counts as newly added until we have successfully seen
+        # any of its episodes (a failed first fetch keeps it "new").
         if podcast_uri not in self._state.podcasts:
             self._state.podcasts[podcast_uri] = PodcastState(uri=podcast_uri, name="")
         podcast_state = self._state.podcasts[podcast_uri]
+        is_new_podcast = not podcast_state.known_episode_uris
 
         # Fetch the podcast and its episodes
         try:
@@ -176,7 +188,8 @@ class PlaylistManager:
 
         podcast_state.last_refresh = datetime.now(UTC)
 
-        # Find new episodes (not in known_episode_uris and not fully played)
+        # Find new episodes (not in known_episode_uris and not fully played).
+        # Episodes are returned newest-first by the music controller.
         known_uris = set(podcast_state.known_episode_uris)
         new_episodes: list[PodcastEpisode] = []
 
@@ -195,13 +208,37 @@ class PlaylistManager:
         if not new_episodes:
             return
 
+        # For a newly added podcast, only add its most recent unfinished
+        # episodes so the whole history doesn't flood the playlist.
+        # The newest episodes are always selected, regardless of the
+        # add position setting. All fetched episodes stay marked as
+        # known, so older ones are never added later.
+        if is_new_podcast:
+            initial_limit = int(
+                self.provider.get_config_value(
+                    CONF_INITIAL_EPISODE_LIMIT, DEFAULT_INITIAL_EPISODE_LIMIT
+                )
+            )
+            if len(new_episodes) > initial_limit:
+                self.logger.info(
+                    "New podcast %s: adding %d most recent of %d unfinished episodes",
+                    podcast.name,
+                    initial_limit,
+                    len(new_episodes),
+                )
+                new_episodes = new_episodes[:initial_limit]
+
         self.logger.info(
             "Found %d new episodes for podcast %s", len(new_episodes), podcast.name
         )
 
-        # Add new episodes to the playlist
-        for episode in new_episodes:
-            tracked = TrackedEpisode(
+        # Add new episodes to the playlist as one batch. Episodes are
+        # newest-first; the add position only determines where the batch
+        # lands in the playlist:
+        # - top:    at the top of the playlist, newest first
+        # - bottom: at the bottom of the playlist, oldest first
+        tracked_episodes = [
+            TrackedEpisode(
                 uri=episode.uri,
                 podcast_uri=podcast_uri,
                 podcast_name=podcast.name,
@@ -210,10 +247,12 @@ class PlaylistManager:
                 duration=episode.duration,
                 fully_played=False,
             )
-            if add_position == ADD_POSITION_BOTTOM:
-                self._state.episodes.append(tracked)
-            else:
-                self._state.episodes.insert(0, tracked)
+            for episode in new_episodes
+        ]
+        if add_position == ADD_POSITION_BOTTOM:
+            self._state.episodes.extend(tracked_episodes[::-1])
+        else:
+            self._state.episodes[0:0] = tracked_episodes
 
     async def _remove_finished_episodes(self) -> None:
         """Remove episodes that are marked as fully played."""
@@ -226,134 +265,235 @@ class PlaylistManager:
             self.logger.info("Removed %d finished episodes from playlist", removed)
 
     async def mark_episode_finished(self, episode_uri: str) -> None:
-        """Mark an episode as finished and remove it from playlists.
+        """Mark an episode as finished and remove it from managed playlists.
 
-        Removes the episode from the virtual playlist (if tracked) and from
-        the library playlist (if sync is enabled). This applies to any episode,
-        whether it was added by the plugin or manually by the user.
+        This applies to any episode, whether it was added by the plugin or
+        manually by the user.
         """
+        tracked_podcast_uri: str | None = None
         async with self._lock:
             # Mark as finished in our state if tracked
             for episode in self._state.episodes:
                 if episode.uri == episode_uri:
                     episode.fully_played = True
+                    tracked_podcast_uri = episode.podcast_uri
                     self.logger.debug("Marked episode as finished: %s", episode_uri)
                     break
 
             await self._remove_finished_episodes()
             await self._save_state()
 
-        # Remove from library playlist if sync is enabled.
+        # Remove from the managed playlists.
         # Done outside the state lock since it involves network I/O.
-        # This applies to ALL episodes, including manually added ones.
-        if self.provider.get_config_value(
-            CONF_SYNC_LIBRARY_PLAYLIST, DEFAULT_SYNC_LIBRARY_PLAYLIST
-        ):
-            await self._remove_from_library_playlist(episode_uri)
+        await self._remove_from_library_playlists(episode_uri, tracked_podcast_uri)
 
-    async def _remove_from_library_playlist(self, episode_uri: str) -> None:
-        """Remove a specific episode from the library playlist."""
+    def _get_playlist_choice_for_podcast(self, podcast_uri: str) -> str:
+        """Return the target playlist key for a podcast.
+
+        Returns PLAYLIST_DEFAULT when the podcast routes to the main managed
+        playlist, or a library playlist ID when a per-podcast override is set.
+        """
+        choice = self.provider.get_config_value(
+            f"{CONF_PLAYLIST_PREFIX}{podcast_uri}", PLAYLIST_DEFAULT
+        )
+        return str(choice) if choice else PLAYLIST_DEFAULT
+
+    async def _resolve_selected_playlist(self, playlist_id: str) -> Playlist | None:
+        """Resolve a library playlist ID, verifying it is still compatible."""
         try:
-            playlist = await self._get_or_create_library_playlist()
-            if playlist is None:
-                return
+            playlist = await self.mass.music.playlists.get(playlist_id, "library")
+        except Exception:
+            playlist = None
+        if playlist is not None and is_compatible_playlist(playlist):
+            return playlist
+        return None
 
-            current_tracks = await self.mass.music.playlists.tracks(
-                str(playlist.item_id), "library", limit=0
-            )
-            current_uri_list = [track.uri for track in current_tracks if track.uri]
+    async def _resolve_sync_target(self, key: str) -> Playlist | None:
+        """Resolve a sync target key to a playlist.
 
-            positions = tuple(
-                idx for idx, uri in enumerate(current_uri_list) if uri == episode_uri
-            )
-            if positions:
-                self.logger.info(
-                    "Removing finished episode from library playlist: %s", episode_uri
+        The main playlist is created when needed. A failed per-podcast
+        selection falls back to the main playlist so episodes are not lost.
+        """
+        if key == PLAYLIST_DEFAULT:
+            return await self._resolve_main_playlist(create=True)
+        playlist = await self._resolve_selected_playlist(key)
+        if playlist is not None:
+            return playlist
+        self.logger.warning(
+            "Playlist (id: %s) is unavailable or incompatible; "
+            "falling back to the main playlist",
+            key,
+        )
+        return await self._resolve_main_playlist(create=True)
+
+    async def _resolve_removal_target(self, key: str) -> Playlist | None:
+        """Resolve a removal target key to an existing playlist (never creates)."""
+        if key == PLAYLIST_DEFAULT:
+            return await self._resolve_main_playlist(create=False)
+        return await self._resolve_selected_playlist(key)
+
+    async def _remove_from_library_playlists(
+        self, episode_uri: str, podcast_uri: str | None = None
+    ) -> None:
+        """Remove an episode from every managed playlist that contains it."""
+        keys = {PLAYLIST_DEFAULT}
+        for uri in self._get_configured_podcast_uris():
+            keys.add(self._get_playlist_choice_for_podcast(uri))
+        if podcast_uri:
+            keys.add(self._get_playlist_choice_for_podcast(podcast_uri))
+
+        for key in keys:
+            try:
+                playlist = await self._resolve_removal_target(key)
+                if playlist is None:
+                    continue
+
+                current_tracks = await self.mass.music.playlists.tracks(
+                    str(playlist.item_id), "library", limit=0
                 )
-                await self.mass.music.playlists.remove_playlist_tracks(
-                    str(playlist.item_id),
-                    positions,
-                    [episode_uri] * len(positions),
+                current_uri_list = [track.uri for track in current_tracks if track.uri]
+
+                positions = tuple(
+                    idx
+                    for idx, uri in enumerate(current_uri_list)
+                    if uri == episode_uri
                 )
-        except Exception as err:
-            self.logger.warning(
-                "Failed to remove episode from library playlist: %s", err
-            )
+                if positions:
+                    self.logger.info(
+                        "Removing finished episode from playlist '%s': %s",
+                        playlist.name,
+                        episode_uri,
+                    )
+                    await self.mass.music.playlists.remove_playlist_tracks(
+                        str(playlist.item_id),
+                        positions,
+                        [episode_uri] * len(positions),
+                    )
+            except Exception as err:
+                self.logger.warning("Failed to remove episode from playlist: %s", err)
 
-    async def _sync_library_playlist(self) -> None:
-        """Sync the virtual playlist to a real library playlist.
+    async def _sync_library_playlists(self) -> None:
+        """Sync tracked episodes to their target playlists.
 
-        This sync is add-only: new unfinished episodes from monitored
-        podcasts are added to the library playlist. Episodes are never
-        removed during sync — removal happens exclusively through the
-        real-time playback callback (mark_episode_finished), so that
+        Episodes are grouped by target playlist: the main managed playlist
+        (PLAYLIST_DEFAULT) or a per-podcast override. This sync is add-only:
+        episodes are never removed during sync — removal happens exclusively
+        through the real-time playback callback (mark_episode_finished), so
         manually added episodes (even previously finished ones) are not
         removed until they are played to completion again.
         """
         try:
-            playlist = await self._get_or_create_library_playlist()
-            if playlist is None:
-                return
+            # Group tracked episode URIs by target playlist key
+            groups: dict[str, list[str]] = {}
+            for episode in self._state.episodes:
+                key = self._get_playlist_choice_for_podcast(episode.podcast_uri)
+                groups.setdefault(key, []).append(episode.uri)
 
-            self._state.library_playlist_id = str(playlist.item_id)
+            for key, uris in groups.items():
+                playlist = await self._resolve_sync_target(key)
+                if playlist is None:
+                    continue
+                if key == PLAYLIST_DEFAULT:
+                    self._state.library_playlist_id = str(playlist.item_id)
 
-            # Get current tracks in the library playlist
-            current_tracks = await self.mass.music.playlists.tracks(
-                str(playlist.item_id), "library", limit=0
-            )
-            current_uris = {track.uri for track in current_tracks if track.uri}
-
-            # Add new episodes from virtual playlist that aren't already present.
-            # Never remove anything — removal is handled by the playback callback.
-            uris_to_add = [
-                ep.uri for ep in self._state.episodes if ep.uri not in current_uris
-            ]
-            if uris_to_add:
-                self.logger.info(
-                    "Adding %d new episodes to library playlist", len(uris_to_add)
+                # Get current tracks in the target playlist
+                current_tracks = await self.mass.music.playlists.tracks(
+                    str(playlist.item_id), "library", limit=0
                 )
-                await self.mass.music.playlists.add_playlist_tracks(
-                    str(playlist.item_id), uris_to_add
-                )
+                current_uris = {track.uri for track in current_tracks if track.uri}
+
+                # Add episodes that aren't already present. Never remove
+                # anything — removal is handled by the playback callback.
+                uris_to_add = [uri for uri in uris if uri not in current_uris]
+                if uris_to_add:
+                    self.logger.info(
+                        "Adding %d new episodes to playlist '%s'",
+                        len(uris_to_add),
+                        playlist.name,
+                    )
+                    await self.mass.music.playlists.add_playlist_tracks(
+                        str(playlist.item_id), uris_to_add
+                    )
 
             await self._save_state()
 
         except Exception as err:
-            self.logger.warning("Failed to sync library playlist: %s", err)
+            self.logger.warning("Failed to sync library playlists: %s", err)
 
-    async def _get_or_create_library_playlist(self) -> Playlist | None:
-        """Find or create the library playlist for syncing."""
-        # Try to find by stored ID first
+    async def _resolve_main_playlist(self, create: bool) -> Playlist | None:
+        """Resolve the main managed playlist.
+
+        Resolution order:
+        1. If the user changed the managed-playlist selection in settings,
+           drop the stored playlist ID so the new choice takes effect.
+        2. The stored playlist ID (the playlist's identity — a rename does
+           not affect this).
+        3. The playlist selected in settings, when it still exists and is
+           compatible.
+        4. When create is True, a newly created playlist under a name that
+           does not collide with any existing playlist. When create is
+           False (removal path), None is returned instead.
+        """
+        choice = str(
+            self.provider.get_config_value(
+                CONF_MANAGED_PLAYLIST, DEFAULT_MANAGED_PLAYLIST
+            )
+        )
+        # Detect a changed selection so a new choice takes effect. A missing
+        # stored choice means the state predates this setting: keep the
+        # stored playlist and just record the current choice.
+        if (
+            self._state.playlist_choice is not None
+            and self._state.playlist_choice != choice
+        ):
+            self.logger.info(
+                "Managed playlist selection changed (%s -> %s), dropping stored playlist",
+                self._state.playlist_choice,
+                choice,
+            )
+            self._state.library_playlist_id = None
+        self._state.playlist_choice = choice
+
+        # The stored playlist ID is the playlist's identity: a rename must
+        # not cause the playlist to be abandoned.
         if self._state.library_playlist_id:
             try:
                 playlist = await self.mass.music.playlists.get(
                     self._state.library_playlist_id, "library"
                 )
-                if playlist and playlist.name == LIBRARY_PLAYLIST_NAME:
+                if playlist:
                     return playlist
             except Exception:
                 # Playlist was deleted, clear the stored ID
                 self._state.library_playlist_id = None
 
-        # Search for existing playlist by name
-        try:
-            playlists = await self.mass.music.playlists.library_items(
-                search=LIBRARY_PLAYLIST_NAME, limit=10
+        # The playlist the user explicitly selected in settings, when it
+        # still exists and is compatible.
+        if choice != MANAGED_PLAYLIST_CREATE_NEW:
+            playlist = await self._resolve_selected_playlist(choice)
+            if playlist is not None:
+                self.logger.info(
+                    "Managing selected playlist '%s' (id: %s)",
+                    playlist.name,
+                    playlist.item_id,
+                )
+                return playlist
+            self.logger.warning(
+                "Selected playlist (id: %s) is no longer available or compatible",
+                choice,
             )
-            for playlist in playlists:
-                if isinstance(playlist, Playlist) and playlist.name == LIBRARY_PLAYLIST_NAME:
-                    self.logger.info(
-                        "Found existing library playlist: %s", playlist.item_id
-                    )
-                    return playlist
-        except Exception as err:
-            self.logger.debug("Error searching for library playlist: %s", err)
 
-        # Create a new library playlist
+        if not create:
+            return None
+
+        # Create a new library playlist, under a name that does not collide
+        # with any existing playlist. When the default name is taken, a
+        # numeric suffix is added instead of creating a same-named duplicate.
+        name = await self._available_playlist_name()
         try:
-            self.logger.info("Creating library playlist: %s", LIBRARY_PLAYLIST_NAME)
+            self.logger.info("Creating library playlist: %s", name)
             playlist = await self.mass.music.playlists.create_playlist(
-                LIBRARY_PLAYLIST_NAME,
+                name,
                 media_types=[MediaType.PODCAST_EPISODE],
                 provider_instance_or_domain=LIBRARY_PLAYLIST_PROVIDER,
             )
@@ -362,61 +502,30 @@ class PlaylistManager:
             self.logger.warning("Failed to create library playlist: %s", err)
             return None
 
-    async def browse(
-        self, path: str
-    ) -> Sequence[MediaItemType | ItemMapping | BrowseFolder]:
-        """Browse the provider's contents."""
-        # Root path: return the playlist
-        if not path or path == f"{self.provider.instance_id}://" or path == "root":
-            return [await self.get_playlist(PLAYLIST_ID)]
-        return []
+    async def _available_playlist_name(self) -> str:
+        """Return a name for a new playlist that no existing playlist uses.
 
-    async def get_playlist(self, prov_playlist_id: str) -> Playlist:
-        """Return the playlist details."""
-        if prov_playlist_id != PLAYLIST_ID:
-            raise MediaNotFoundError(f"Unknown playlist: {prov_playlist_id}")
-
-        async with self._lock:
-            episode_count = len(self._state.episodes)
-
-        return Playlist(
-            item_id=PLAYLIST_ID,
-            provider=self.provider.instance_id,
-            name=PLAYLIST_NAME,
-            owner=self.provider.name,
-            is_editable=False,
-            supported_mediatypes={MediaType.PODCAST_EPISODE},
-            provider_mappings={
-                ProviderMapping(
-                    item_id=PLAYLIST_ID,
-                    provider_domain=DOMAIN,
-                    provider_instance=self.provider.instance_id,
-                )
-            },
-            metadata=MediaItemMetadata(
-                description=f"New unfinished episodes from your selected podcasts ({episode_count} episodes)"
-            ),
+        When LIBRARY_PLAYLIST_NAME is already taken, a numeric suffix is
+        added: "Podcast Playlist (1)", "Podcast Playlist (2)", ...
+        """
+        try:
+            playlists = await self.mass.music.playlists.library_items(limit=500)
+        except Exception as err:
+            self.logger.debug("Error listing playlists for name check: %s", err)
+            return LIBRARY_PLAYLIST_NAME
+        taken = {
+            playlist.name for playlist in playlists if isinstance(playlist, Playlist)
+        }
+        if LIBRARY_PLAYLIST_NAME not in taken:
+            return LIBRARY_PLAYLIST_NAME
+        counter = 1
+        while f"{LIBRARY_PLAYLIST_NAME} ({counter})" in taken:
+            counter += 1
+        name = f"{LIBRARY_PLAYLIST_NAME} ({counter})"
+        self.logger.info(
+            "Playlist name '%s' is already taken, using '%s' instead",
+            LIBRARY_PLAYLIST_NAME,
+            name,
         )
+        return name
 
-    async def get_playlist_tracks(
-        self, prov_playlist_id: str, page: int = 0
-    ) -> list[PodcastEpisode]:
-        """Return the episodes in the playlist."""
-        if prov_playlist_id != PLAYLIST_ID:
-            raise MediaNotFoundError(f"Unknown playlist: {prov_playlist_id}")
-
-        async with self._lock:
-            tracked_episodes = list(self._state.episodes)
-
-        result: list[PodcastEpisode] = []
-        for tracked in tracked_episodes:
-            try:
-                item = await self.mass.music.get_item_by_uri(tracked.uri)
-                if isinstance(item, PodcastEpisode):
-                    result.append(item)
-            except Exception as err:
-                self.logger.warning(
-                    "Failed to resolve episode %s: %s", tracked.uri, err
-                )
-
-        return result

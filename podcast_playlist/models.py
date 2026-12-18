@@ -37,9 +37,12 @@ class PodcastState(DataClassDictMixin):
 class PlaylistState(DataClassDictMixin):
     """Persisted state of the podcast playlist."""
 
-    # Episodes currently in the playlist, in order
+    # Episodes currently tracked for the library playlist, in order
     episodes: list[TrackedEpisode] = field(default_factory=list)
     # Per-podcast tracking state
     podcasts: dict[str, PodcastState] = field(default_factory=dict)
-    # Library database ID of the synced playlist (if library sync is enabled)
+    # Library database ID of the managed playlist
     library_playlist_id: str | None = None
+    # Last seen value of the managed-playlist setting, used to detect
+    # when the user changes the selection (so the new choice takes effect)
+    playlist_choice: str | None = None

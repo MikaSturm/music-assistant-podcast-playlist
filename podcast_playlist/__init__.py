@@ -1,53 +1,51 @@
 """Podcast Playlist provider for Music Assistant.
 
-Maintains a playlist of new, unfinished episodes from selected podcasts.
+Maintains a library playlist of new, unfinished episodes from selected podcasts.
 New episodes are automatically added and finished episodes are removed.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import TYPE_CHECKING, override
 
+from music_assistant.models.plugin import PluginProvider
 from music_assistant_models.background_task import TaskSchedule
 from music_assistant_models.config_entries import ConfigEntry, ConfigValueOption
 from music_assistant_models.enums import ConfigEntryType, MediaType
-from music_assistant_models.media_items import (
-    BrowseFolder,
-    ItemMapping,
-    Playlist,
-    PodcastEpisode,
-)
-
-from music_assistant.models.plugin import PluginProvider
+from music_assistant_models.media_items import Playlist
 
 from .const import (
     ADD_POSITION_BOTTOM,
     ADD_POSITION_TOP,
     CONF_ADD_POSITION_PREFIX,
+    CONF_INITIAL_EPISODE_LIMIT,
+    CONF_MANAGED_PLAYLIST,
+    CONF_PLAYLIST_PREFIX,
     CONF_PODCASTS,
     CONF_REFRESH_INTERVAL,
     CONF_RSS_FEEDS,
-    CONF_SYNC_LIBRARY_PLAYLIST,
     DEFAULT_ADD_POSITION,
+    DEFAULT_INITIAL_EPISODE_LIMIT,
+    DEFAULT_MANAGED_PLAYLIST,
     DEFAULT_REFRESH_INTERVAL,
-    DEFAULT_SYNC_LIBRARY_PLAYLIST,
+    INITIAL_EPISODE_LIMIT_MAX,
+    INITIAL_EPISODE_LIMIT_MIN,
+    MANAGED_PLAYLIST_CREATE_NEW,
+    PLAYLIST_DEFAULT,
     REFRESH_INTERVAL_MAX,
     REFRESH_INTERVAL_MIN,
     SUPPORTED_FEATURES,
 )
-from .playlist_manager import PlaylistManager
+from .playlist_manager import PlaylistManager, is_compatible_playlist
 
 if TYPE_CHECKING:
+    from music_assistant.mass import MusicAssistant
+    from music_assistant.models import ProviderInstanceType
     from music_assistant_models.config_entries import ProviderConfig
-    from music_assistant_models.media_items import MediaItemType
     from music_assistant_models.playback_progress_report import (
         MediaItemPlaybackProgressReport,
     )
     from music_assistant_models.provider import ProviderManifest
-
-    from music_assistant.mass import MusicAssistant
-    from music_assistant.models import ProviderInstanceType
 
 
 async def setup(
@@ -58,7 +56,7 @@ async def setup(
 
 
 class PodcastPlaylistProvider(PluginProvider):
-    """Maintain a playlist of new, unfinished podcast episodes."""
+    """Maintain a library playlist of new, unfinished podcast episodes."""
 
     playlist_manager: PlaylistManager
 
@@ -68,12 +66,13 @@ class PodcastPlaylistProvider(PluginProvider):
 
         Dynamically builds entries based on the current configuration:
         - Podcast picker with all library podcasts as options
-        - Per-podcast add position setting for each selected podcast
+        - Per-podcast add position and playlist settings for each selected podcast
         """
         entries: list[ConfigEntry] = []
 
-        # Fetch available podcasts from the library for the picker
+        # Fetch available podcasts and compatible playlists for the pickers
         podcast_options = await self._get_podcast_options()
+        playlist_options = await self._get_compatible_playlist_options()
 
         # Podcast picker (multi-select from library)
         entries.append(
@@ -112,14 +111,29 @@ class PodcastPlaylistProvider(PluginProvider):
         )
         entries.append(
             ConfigEntry(
-                key=CONF_SYNC_LIBRARY_PLAYLIST,
-                type=ConfigEntryType.BOOLEAN,
-                default_value=DEFAULT_SYNC_LIBRARY_PLAYLIST,
+                key=CONF_INITIAL_EPISODE_LIMIT,
+                type=ConfigEntryType.INTEGER,
+                range=(INITIAL_EPISODE_LIMIT_MIN, INITIAL_EPISODE_LIMIT_MAX),
+                default_value=DEFAULT_INITIAL_EPISODE_LIMIT,
+                category="playlist_options",
+            ),
+        )
+        entries.append(
+            ConfigEntry(
+                key=CONF_MANAGED_PLAYLIST,
+                type=ConfigEntryType.STRING,
+                options=[
+                    ConfigValueOption(
+                        value=MANAGED_PLAYLIST_CREATE_NEW, title="Create New"
+                    ),
+                    *playlist_options,
+                ],
+                default_value=DEFAULT_MANAGED_PLAYLIST,
                 category="playlist_options",
             ),
         )
 
-        # Per-podcast add position entries for each selected podcast
+        # Per-podcast entries for each selected podcast
         selected_podcasts = self.get_config_value(CONF_PODCASTS, [])
         if isinstance(selected_podcasts, list):
             # Build a lookup from URI to podcast name
@@ -149,6 +163,19 @@ class PodcastPlaylistProvider(PluginProvider):
                         label=f"Add position: {podcast_name}",
                     ),
                 )
+                entries.append(
+                    ConfigEntry(
+                        key=f"{CONF_PLAYLIST_PREFIX}{uri_str}",
+                        type=ConfigEntryType.STRING,
+                        options=[
+                            ConfigValueOption(value=PLAYLIST_DEFAULT, title="Default"),
+                            *playlist_options,
+                        ],
+                        default_value=PLAYLIST_DEFAULT,
+                        category="podcast_options",
+                        label=f"Playlist: {podcast_name}",
+                    ),
+                )
 
         return tuple(entries)
 
@@ -168,6 +195,31 @@ class PodcastPlaylistProvider(PluginProvider):
         except Exception as err:
             self.logger.warning("Failed to fetch podcast options: %s", err)
             return []
+
+    async def _get_compatible_playlist_options(self) -> list[ConfigValueOption]:
+        """Fetch dropdown options for playlist pickers.
+
+        Lists every compatible library playlist (builtin provider, editable,
+        supporting podcast episodes). Incompatible playlists are never
+        offered, so they cannot be selected by accident. Callers prepend
+        their own sentinel option ("Create New" / "Default").
+        """
+        options: list[ConfigValueOption] = []
+        try:
+            playlists = await self.mass.music.playlists.library_items(limit=500)
+            for playlist in playlists:
+                if not isinstance(playlist, Playlist):
+                    continue
+                if not is_compatible_playlist(playlist):
+                    continue
+                options.append(
+                    ConfigValueOption(
+                        value=str(playlist.item_id), title=str(playlist.name)
+                    )
+                )
+        except Exception as err:
+            self.logger.warning("Failed to fetch playlist options: %s", err)
+        return options
 
     async def handle_async_init(self) -> None:
         """Initialize the playlist manager."""
@@ -216,20 +268,3 @@ class PodcastPlaylistProvider(PluginProvider):
             return
         if report.fully_played:
             await self.playlist_manager.mark_episode_finished(report.uri)
-
-    @override
-    async def browse(self, path: str) -> Sequence[MediaItemType | ItemMapping | BrowseFolder]:
-        """Browse this provider's contents."""
-        return await self.playlist_manager.browse(path)
-
-    @override
-    async def get_playlist(self, prov_playlist_id: str) -> Playlist:
-        """Return details of the podcast playlist."""
-        return await self.playlist_manager.get_playlist(prov_playlist_id)
-
-    @override
-    async def get_playlist_tracks(
-        self, prov_playlist_id: str, page: int = 0
-    ) -> Sequence[PodcastEpisode]:
-        """Return the episodes in the podcast playlist."""
-        return await self.playlist_manager.get_playlist_tracks(prov_playlist_id, page=page)

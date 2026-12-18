@@ -3,7 +3,7 @@
   "domain": "podcast_playlist",
   "stage": "alpha",
   "name": "Podcast Playlist",
-  "description": "Maintains a playlist of new, unfinished episodes from selected podcasts. New episodes are added automatically and finished episodes are removed.",
+  "description": "Maintains a library playlist of new, unfinished episodes from selected podcasts. New episodes are added automatically and finished episodes are removed.",
   "codeowners": ["@MikaSturm"],
   "provides": [],
   "requirements": [],

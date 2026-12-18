@@ -6,12 +6,7 @@ from music_assistant_models.enums import ProviderFeature
 
 DOMAIN = "podcast_playlist"
 
-# The single virtual playlist this provider exposes
-PLAYLIST_ID = "new_episodes"
-PLAYLIST_NAME = "Podcast Playlist"
-
 SUPPORTED_FEATURES = {
-    ProviderFeature.BROWSE,
     ProviderFeature.SCROBBLE,
 }
 
@@ -19,32 +14,51 @@ SUPPORTED_FEATURES = {
 CONF_PODCASTS = "podcasts"
 CONF_RSS_FEEDS = "rss_feeds"
 CONF_REFRESH_INTERVAL = "refresh_interval"
-CONF_SYNC_LIBRARY_PLAYLIST = "sync_library_playlist"
+CONF_INITIAL_EPISODE_LIMIT = "initial_episode_limit"
+CONF_MANAGED_PLAYLIST = "managed_playlist"
 
 # Prefix for per-podcast add position config keys.
 # The full key is f"{CONF_ADD_POSITION_PREFIX}{podcast_uri}"
 CONF_ADD_POSITION_PREFIX = "add_position_"
 
+# Prefix for per-podcast playlist override config keys.
+# The full key is f"{CONF_PLAYLIST_PREFIX}{podcast_uri}"
+CONF_PLAYLIST_PREFIX = "playlist_"
+
 # Config values for add_position
 ADD_POSITION_TOP = "top"
 ADD_POSITION_BOTTOM = "bottom"
 
+# Special value of a per-podcast playlist override: route the podcast's
+# episodes to the main managed playlist. Any other value is a library
+# playlist ID.
+PLAYLIST_DEFAULT = "default"
+
+# Special value of managed_playlist: create a new playlist instead of
+# managing an existing one. Any other value is a library playlist ID.
+MANAGED_PLAYLIST_CREATE_NEW = "create_new"
+
 # Defaults
 DEFAULT_ADD_POSITION = ADD_POSITION_TOP
 DEFAULT_REFRESH_INTERVAL = 1  # hours
-DEFAULT_SYNC_LIBRARY_PLAYLIST = False
+DEFAULT_INITIAL_EPISODE_LIMIT = 5
+DEFAULT_MANAGED_PLAYLIST = MANAGED_PLAYLIST_CREATE_NEW
 
 # Refresh interval bounds (in hours)
 REFRESH_INTERVAL_MIN = 1
 REFRESH_INTERVAL_MAX = 24
 
+# Initial episode limit bounds (episodes added when a new podcast is added)
+INITIAL_EPISODE_LIMIT_MIN = 1
+INITIAL_EPISODE_LIMIT_MAX = 50
+
 # Cache key for storing tracked episode state
 CACHE_KEY_TRACKED_EPISODES = "tracked_episodes"
 
-# Maximum number of episodes to keep per podcast in the playlist
+# Maximum number of episodes to fetch per podcast
 MAX_EPISODES_PER_PODCAST = 50
 
-# Name of the library playlist when sync is enabled
+# Name of the library playlist this provider maintains
 LIBRARY_PLAYLIST_NAME = "Podcast Playlist"
 
 # Provider used for creating library playlists
