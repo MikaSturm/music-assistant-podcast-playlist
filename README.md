@@ -1,33 +1,25 @@
 # Podcast Playlist for Music Assistant
 
 > [!WARNING]
-> **Alpha version — expect bugs and breaking changes.**
-> This plugin is in early development. It has not been tested against a live Music Assistant server and is not yet submitted to the community catalog. Some advertised features are not fully working yet — see [Known Limitations](#known-limitations) below.
+> **Beta version — expect bugs and breaking changes.**
+> This plugin is in early development. It has only been tested against a Music Assistant dev server so far.
 
 A Music Assistant plugin that maintains a library playlist of new, unfinished episodes from selected podcasts. New episodes are automatically added to the playlist, and finished episodes are automatically removed.
-
-## Known Limitations
-
-The following features are **not yet working** or have significant caveats in this alpha version:
-
-| Feature | Status |
-| --- | --- |
-| **Offline finish detection** | Episodes finished while the plugin is not running are not automatically removed from the library playlist. They stay until manually removed or played to completion again while the plugin is running. |
-| **Testing** | No integration tests against a live Music Assistant server. Only unit tests for data models and config entries exist. |
-| **Community catalog** | Not yet submitted. Manual installation from source is required. |
 
 ## Features
 
 - **Automatic episode tracking**: Monitors selected podcasts for new episodes on a configurable schedule.
-- **Library playlist**: Maintains a real Music Assistant library playlist named **Podcast Playlist** containing only unfinished episodes from your selected podcasts.
+- **Library playlist**: Maintains real Music Assistant library playlists containing only unfinished episodes from your selected podcasts.
 - **Podcast picker**: Select podcasts from your Music Assistant library via a graphical multi-select dropdown.
 - **Initial episode limit**: When a new podcast is added, only its most recent unfinished episodes are added (configurable) instead of its entire history.
 - **Per-podcast ordering**: A main **Default add position** setting (bottom by default) controls where new episodes go; each podcast can override it with its own **Add position** choice (Default = use the main setting, top = moved above existing content, bottom = appended).
-- **Automatic cleanup**: Episodes are removed from the playlist when they are played to completion.
+- **Per-podcast playlist**: Each podcast can sync into a different playlist instead of the main playlist - to manage multiple playlists for different podcast topics.
+- **Automatic cleanup**: Episodes are removed from the managed playlists when they are played to completion.
 
 ## Installation
 
-This plugin is not yet available in the community catalog. To install it manually:
+This plugin is currently being submitted to the community catalog for easy installation.
+To install it manually:
 
 1. Clone this repository into your Music Assistant custom providers directory.
 2. Restart Music Assistant.
@@ -49,7 +41,7 @@ After adding the plugin, configure it under **Settings → Plugins → Podcast P
 
 ## Usage
 
-Once configured, the plugin creates and maintains a real Music Assistant library playlist named **Podcast Playlist**:
+Once configured, the plugin creates and maintains a real Music Assistant library playlist, by default named **Podcast Playlist**:
 
 - **New episodes** from your monitored podcasts are added automatically on each refresh.
 - **Episodes are removed only when played to completion** — detected in real time via playback progress reports.
@@ -57,11 +49,20 @@ Once configured, the plugin creates and maintains a real Music Assistant library
 
 This means you can use the library playlist as your personal listening queue — add any episode you want (e.g. older or previously played episodes), and the plugin will add new releases and remove episodes only after you finish listening to them.
 
-You can find the playlist in your Music Assistant library under **Playlists → Podcast Playlist** and play it on any player. Feel free to rename it — the plugin tracks the playlist by its ID, not its name, and keeps maintaining it after a rename.
+You can find the playlist in your Music Assistant library under **Playlists** and play it on any player. Feel free to rename it — the plugin tracks the playlist by its ID, not its name, and keeps maintaining it after a rename.
 
 **Choosing the playlist:** use the **Managed playlist** dropdown in the settings to pick which playlist the plugin manages. Only compatible playlists are listed (builtin provider, editable, supporting podcast episodes) — playlists from music services, read-only playlists, and track-only playlists are never offered. Select **Create New** to have the plugin create a fresh playlist (named **Podcast Playlist**, or **Podcast Playlist (1)**, **(2)**, … if that name is taken); the setting then automatically switches to the created playlist. Changing the selection takes effect on the next refresh; the previously managed playlist is left untouched.
 
 **Per-podcast playlists:** each selected podcast also gets a **Playlist** dropdown under "Per-podcast options". **Default** routes that podcast's episodes to the main managed playlist; picking a specific playlist routes its episodes there instead. Routing follows the current setting on every sync (add-only: episodes already in a previous playlist stay there until played to completion). Finished episodes are removed from every managed playlist that contains them.
+
+## Known Limitations
+
+The following features have caveats in this version:
+
+| Feature | Status |
+| --- | --- |
+| **Offline finish detection** | Episodes finished while the plugin is not running are not automatically removed from the library playlist, because the event of finishing them triggers the removal.<br/>Reason: Constantly removing all finished episodes would also remove previously finished episodes that the user added manually for listening to them again. It would be confusing if they just vanished shortly after adding them.<br/>Ideas for for different solutions to this problem are welcome |
+| **Community catalog** | Currently being submitted. Manual installation from source is required until it is accepted. |
 
 ## Development
 
