@@ -281,10 +281,12 @@ class PlaylistManager:
     async def _sync_library_playlist(self) -> None:
         """Sync the virtual playlist to a real library playlist.
 
-        Adds new unfinished episodes from monitored podcasts and removes
-        episodes that are finished (played to completion), whether they were
-        added by the plugin or manually by the user. Unfinished episodes are
-        always preserved.
+        This sync is add-only: new unfinished episodes from monitored
+        podcasts are added to the library playlist. Episodes are never
+        removed during sync — removal happens exclusively through the
+        real-time playback callback (mark_episode_finished), so that
+        manually added episodes (even previously finished ones) are not
+        removed until they are played to completion again.
         """
         try:
             playlist = await self._get_or_create_library_playlist()
@@ -297,38 +299,10 @@ class PlaylistManager:
             current_tracks = await self.mass.music.playlists.tracks(
                 str(playlist.item_id), "library", limit=0
             )
-            current_uri_list = [track.uri for track in current_tracks if track.uri]
-            current_uris = set(current_uri_list)
+            current_uris = {track.uri for track in current_tracks if track.uri}
 
-            # Check each episode in the library playlist for finished status.
-            # This catches episodes finished while the plugin was offline,
-            # including manually added ones.
-            finished_uris: set[str] = set()
-            for uri in current_uri_list:
-                try:
-                    item = await self.mass.music.get_item_by_uri(uri)
-                    if isinstance(item, PodcastEpisode) and item.fully_played:
-                        finished_uris.add(uri)
-                except Exception:
-                    # If we can't fetch the episode, leave it alone
-                    continue
-
-            # Remove finished episodes
-            positions_to_remove = tuple(
-                idx for idx, uri in enumerate(current_uri_list) if uri in finished_uris
-            )
-            if positions_to_remove:
-                self.logger.info(
-                    "Removing %d finished episodes from library playlist",
-                    len(positions_to_remove),
-                )
-                await self.mass.music.playlists.remove_playlist_tracks(
-                    str(playlist.item_id),
-                    positions_to_remove,
-                    [current_uri_list[idx] for idx in positions_to_remove],
-                )
-
-            # Add new episodes from virtual playlist that aren't already present
+            # Add new episodes from virtual playlist that aren't already present.
+            # Never remove anything — removal is handled by the playback callback.
             uris_to_add = [
                 ep.uri for ep in self._state.episodes if ep.uri not in current_uris
             ]

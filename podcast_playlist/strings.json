@@ -18,7 +18,7 @@
     },
     "sync_library_playlist": {
       "label": "Sync to library playlist",
-      "description": "Also maintain a real Music Assistant library playlist named 'Podcast Playlist'. New episodes are added and finished episodes are removed (including episodes you added manually). Unfinished episodes are always kept."
+      "description": "Also maintain a real Music Assistant library playlist named 'Podcast Playlist'. New episodes are added automatically. Episodes are removed only when played to completion (including episodes you added manually)."
     }
   },
   "config_categories": {
