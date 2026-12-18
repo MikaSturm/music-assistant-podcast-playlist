@@ -1,0 +1,15 @@
+{
+  "type": "plugin",
+  "domain": "podcast_playlist",
+  "stage": "alpha",
+  "name": "Podcast Playlist",
+  "description": "Maintains a playlist of new, unfinished episodes from selected podcasts. New episodes are added automatically and finished episodes are removed.",
+  "codeowners": ["@MikaSturm"],
+  "provides": [],
+  "requirements": [],
+  "documentation": "https://github.com/MikaSturm/music-assistant-podcast-playlist#readme",
+  "support_url": "https://github.com/MikaSturm/music-assistant-podcast-playlist",
+  "multi_instance": true,
+  "self_service": false,
+  "icon": "podcast"
+}

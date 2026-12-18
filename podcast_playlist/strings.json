@@ -1,0 +1,32 @@
+{
+  "config_entries": {
+    "podcasts": {
+      "label": "Podcasts",
+      "description": "Select the podcasts from your library to monitor for new episodes."
+    },
+    "rss_feeds": {
+      "label": "RSS feed URLs",
+      "description": "Additional podcast RSS feed URLs to monitor (one per line). Episodes from these feeds are added alongside your library podcasts."
+    },
+    "add_position": {
+      "label": "Add new episodes",
+      "description": "Where to add new episodes in the playlist."
+    },
+    "refresh_interval": {
+      "label": "Refresh interval (hours)",
+      "description": "How often to check the selected podcasts for new episodes."
+    },
+    "sync_library_playlist": {
+      "label": "Sync to library playlist",
+      "description": "Also maintain a real Music Assistant library playlist named 'Podcast Playlist' with the same episodes."
+    }
+  },
+  "config_categories": {
+    "podcast_selection": "Podcast selection",
+    "playlist_options": "Playlist options"
+  },
+  "manifest": {
+    "name": "Podcast Playlist",
+    "description": "Maintains a playlist of new, unfinished episodes from selected podcasts. New episodes are added automatically and finished episodes are removed."
+  }
+}

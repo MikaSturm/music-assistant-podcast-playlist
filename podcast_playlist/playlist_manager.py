@@ -1,0 +1,301 @@
+"""Playlist manager for the Podcast Playlist provider.
+
+Handles fetching episodes from selected podcasts, maintaining the playlist
+of unfinished episodes, and detecting finished episodes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from music_assistant_models.enums import MediaType
+from music_assistant_models.errors import MediaNotFoundError
+from music_assistant_models.media_items import (
+    BrowseFolder,
+    ItemMapping,
+    MediaItemMetadata,
+    Playlist,
+    Podcast,
+    PodcastEpisode,
+    ProviderMapping,
+)
+
+from .const import (
+    ADD_POSITION_BOTTOM,
+    CACHE_KEY_TRACKED_EPISODES,
+    CONF_ADD_POSITION,
+    CONF_PODCASTS,
+    CONF_RSS_FEEDS,
+    CONF_SYNC_LIBRARY_PLAYLIST,
+    DEFAULT_ADD_POSITION,
+    DEFAULT_SYNC_LIBRARY_PLAYLIST,
+    DOMAIN,
+    MAX_EPISODES_PER_PODCAST,
+    PLAYLIST_ID,
+    PLAYLIST_NAME,
+)
+from .models import PlaylistState, PodcastState, TrackedEpisode
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from music_assistant_models.media_items import MediaItemType
+
+    from . import PodcastPlaylistProvider
+
+
+class PlaylistManager:
+    """Manages the podcast playlist state and episode tracking."""
+
+    def __init__(self, provider: PodcastPlaylistProvider) -> None:
+        """Initialize the playlist manager."""
+        self.provider = provider
+        self.mass = provider.mass
+        self.logger = provider.logger
+        self._state: PlaylistState = PlaylistState()
+        self._lock = asyncio.Lock()
+
+    async def initialize(self) -> None:
+        """Load persisted state from cache."""
+        async with self._lock:
+            cached = await self.mass.cache.get(CACHE_KEY_TRACKED_EPISODES, category=DOMAIN)
+            if cached:
+                try:
+                    self._state = PlaylistState.from_dict(cached)
+                    self.logger.debug(
+                        "Restored playlist state with %d episodes", len(self._state.episodes)
+                    )
+                except Exception as err:
+                    self.logger.warning("Failed to restore playlist state: %s", err)
+                    self._state = PlaylistState()
+
+    async def _save_state(self) -> None:
+        """Persist state to cache."""
+        await self.mass.cache.set(
+            CACHE_KEY_TRACKED_EPISODES,
+            self._state.to_dict(),
+            category=DOMAIN,
+        )
+
+    async def refresh(self) -> None:
+        """Refresh episodes from all selected podcasts."""
+        async with self._lock:
+            self.logger.debug("Starting podcast episode refresh")
+
+            podcast_uris = self._get_configured_podcast_uris()
+            if not podcast_uris:
+                self.logger.debug("No podcasts configured, skipping refresh")
+                return
+
+            add_position = self.provider.get_config_value(
+                CONF_ADD_POSITION, DEFAULT_ADD_POSITION
+            )
+
+            for podcast_uri in podcast_uris:
+                try:
+                    await self._refresh_podcast(podcast_uri, add_position)
+                except Exception as err:
+                    self.logger.warning(
+                        "Failed to refresh podcast %s: %s", podcast_uri, err
+                    )
+
+            # Remove episodes that are marked as fully played
+            await self._remove_finished_episodes()
+
+            await self._save_state()
+            self.logger.debug(
+                "Refresh complete, playlist has %d episodes", len(self._state.episodes)
+            )
+
+    def _get_configured_podcast_uris(self) -> list[str]:
+        """Return the list of configured podcast URIs."""
+        uris: list[str] = []
+
+        # Library podcasts (multi-value config)
+        library_podcasts = self.provider.get_config_value(CONF_PODCASTS, [])
+        if isinstance(library_podcasts, list):
+            uris.extend(str(uri) for uri in library_podcasts if uri)
+        elif isinstance(library_podcasts, str) and library_podcasts:
+            uris.append(library_podcasts)
+
+        # RSS feed URLs (multi-value config)
+        rss_feeds = self.provider.get_config_value(CONF_RSS_FEEDS, [])
+        if isinstance(rss_feeds, list):
+            uris.extend(str(url) for url in rss_feeds if url)
+        elif isinstance(rss_feeds, str) and rss_feeds:
+            # Support one-per-line format
+            uris.extend(line.strip() for line in rss_feeds.splitlines() if line.strip())
+
+        return uris
+
+    async def _refresh_podcast(self, podcast_uri: str, add_position: str) -> None:
+        """Refresh episodes for a single podcast."""
+        self.logger.debug("Refreshing podcast: %s", podcast_uri)
+
+        # Get or create podcast state
+        if podcast_uri not in self._state.podcasts:
+            self._state.podcasts[podcast_uri] = PodcastState(uri=podcast_uri, name="")
+        podcast_state = self._state.podcasts[podcast_uri]
+
+        # Fetch the podcast and its episodes
+        try:
+            podcast = await self.mass.music.get_item_by_uri(podcast_uri)
+            if not isinstance(podcast, Podcast):
+                self.logger.warning("URI %s is not a podcast", podcast_uri)
+                return
+            podcast_state.name = podcast.name
+        except Exception as err:
+            self.logger.warning("Failed to fetch podcast %s: %s", podcast_uri, err)
+            return
+
+        # Fetch episodes from the podcast
+        try:
+            episodes = await self.mass.music.podcasts.episodes(
+                podcast.item_id,
+                podcast.provider,
+                limit=MAX_EPISODES_PER_PODCAST,
+            )
+        except Exception as err:
+            self.logger.warning(
+                "Failed to fetch episodes for podcast %s: %s", podcast.name, err
+            )
+            return
+
+        podcast_state.last_refresh = datetime.now(UTC)
+
+        # Find new episodes (not in known_episode_uris and not fully played)
+        known_uris = set(podcast_state.known_episode_uris)
+        new_episodes: list[PodcastEpisode] = []
+
+        for episode in episodes:
+            if episode.uri in known_uris:
+                continue
+            if episode.fully_played:
+                # Mark as known but don't add to playlist
+                known_uris.add(episode.uri)
+                continue
+            new_episodes.append(episode)
+            known_uris.add(episode.uri)
+
+        podcast_state.known_episode_uris = list(known_uris)
+
+        if not new_episodes:
+            return
+
+        self.logger.info(
+            "Found %d new episodes for podcast %s", len(new_episodes), podcast.name
+        )
+
+        # Add new episodes to the playlist
+        for episode in new_episodes:
+            tracked = TrackedEpisode(
+                uri=episode.uri,
+                podcast_uri=podcast_uri,
+                podcast_name=podcast.name,
+                episode_name=episode.name,
+                date_added=datetime.now(UTC),
+                duration=episode.duration,
+                fully_played=False,
+            )
+            if add_position == ADD_POSITION_BOTTOM:
+                self._state.episodes.append(tracked)
+            else:
+                self._state.episodes.insert(0, tracked)
+
+    async def _remove_finished_episodes(self) -> None:
+        """Remove episodes that are marked as fully played."""
+        before_count = len(self._state.episodes)
+        self._state.episodes = [
+            ep for ep in self._state.episodes if not ep.fully_played
+        ]
+        removed = before_count - len(self._state.episodes)
+        if removed > 0:
+            self.logger.info("Removed %d finished episodes from playlist", removed)
+
+    async def mark_episode_finished(self, episode_uri: str) -> None:
+        """Mark an episode as finished and remove it from the playlist."""
+        async with self._lock:
+            for episode in self._state.episodes:
+                if episode.uri == episode_uri:
+                    episode.fully_played = True
+                    self.logger.debug("Marked episode as finished: %s", episode_uri)
+                    break
+            else:
+                return
+
+            await self._remove_finished_episodes()
+            await self._save_state()
+
+            # Sync to library playlist if enabled
+            if self.provider.get_config_value(
+                CONF_SYNC_LIBRARY_PLAYLIST, DEFAULT_SYNC_LIBRARY_PLAYLIST
+            ):
+                await self._sync_library_playlist()
+
+    async def _sync_library_playlist(self) -> None:
+        """Sync the virtual playlist to a real library playlist."""
+        # This is a placeholder for the library playlist sync feature.
+        # In a full implementation, this would create/update a real MA playlist
+        # via the music controller's playlist APIs.
+        self.logger.debug("Library playlist sync requested (not yet implemented)")
+
+    async def browse(
+        self, path: str
+    ) -> Sequence[MediaItemType | ItemMapping | BrowseFolder]:
+        """Browse the provider's contents."""
+        # Root path: return the playlist
+        if not path or path == f"{self.provider.instance_id}://" or path == "root":
+            return [await self.get_playlist(PLAYLIST_ID)]
+        return []
+
+    async def get_playlist(self, prov_playlist_id: str) -> Playlist:
+        """Return the playlist details."""
+        if prov_playlist_id != PLAYLIST_ID:
+            raise MediaNotFoundError(f"Unknown playlist: {prov_playlist_id}")
+
+        async with self._lock:
+            episode_count = len(self._state.episodes)
+
+        return Playlist(
+            item_id=PLAYLIST_ID,
+            provider=self.provider.instance_id,
+            name=PLAYLIST_NAME,
+            owner=self.provider.name,
+            is_editable=False,
+            supported_mediatypes={MediaType.PODCAST_EPISODE},
+            provider_mappings={
+                ProviderMapping(
+                    item_id=PLAYLIST_ID,
+                    provider_domain=DOMAIN,
+                    provider_instance=self.provider.instance_id,
+                )
+            },
+            metadata=MediaItemMetadata(
+                description=f"New unfinished episodes from your selected podcasts ({episode_count} episodes)"
+            ),
+        )
+
+    async def get_playlist_tracks(
+        self, prov_playlist_id: str, page: int = 0
+    ) -> list[PodcastEpisode]:
+        """Return the episodes in the playlist."""
+        if prov_playlist_id != PLAYLIST_ID:
+            raise MediaNotFoundError(f"Unknown playlist: {prov_playlist_id}")
+
+        async with self._lock:
+            tracked_episodes = list(self._state.episodes)
+
+        result: list[PodcastEpisode] = []
+        for tracked in tracked_episodes:
+            try:
+                item = await self.mass.music.get_item_by_uri(tracked.uri)
+                if isinstance(item, PodcastEpisode):
+                    result.append(item)
+            except Exception as err:
+                self.logger.warning(
+                    "Failed to resolve episode %s: %s", tracked.uri, err
+                )
+
+        return result
