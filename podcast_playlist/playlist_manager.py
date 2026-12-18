@@ -224,31 +224,67 @@ class PlaylistManager:
             self.logger.info("Removed %d finished episodes from playlist", removed)
 
     async def mark_episode_finished(self, episode_uri: str) -> None:
-        """Mark an episode as finished and remove it from the playlist."""
+        """Mark an episode as finished and remove it from playlists.
+
+        Removes the episode from the virtual playlist (if tracked) and from
+        the library playlist (if sync is enabled). This applies to any episode,
+        whether it was added by the plugin or manually by the user.
+        """
         async with self._lock:
+            # Mark as finished in our state if tracked
             for episode in self._state.episodes:
                 if episode.uri == episode_uri:
                     episode.fully_played = True
                     self.logger.debug("Marked episode as finished: %s", episode_uri)
                     break
-            else:
-                return
 
             await self._remove_finished_episodes()
             await self._save_state()
 
-            # Sync to library playlist if enabled
-            if self.provider.get_config_value(
-                CONF_SYNC_LIBRARY_PLAYLIST, DEFAULT_SYNC_LIBRARY_PLAYLIST
-            ):
-                await self._sync_library_playlist()
+        # Remove from library playlist if sync is enabled.
+        # Done outside the state lock since it involves network I/O.
+        # This applies to ALL episodes, including manually added ones.
+        if self.provider.get_config_value(
+            CONF_SYNC_LIBRARY_PLAYLIST, DEFAULT_SYNC_LIBRARY_PLAYLIST
+        ):
+            await self._remove_from_library_playlist(episode_uri)
+
+    async def _remove_from_library_playlist(self, episode_uri: str) -> None:
+        """Remove a specific episode from the library playlist."""
+        try:
+            playlist = await self._get_or_create_library_playlist()
+            if playlist is None:
+                return
+
+            current_tracks = await self.mass.music.playlists.tracks(
+                str(playlist.item_id), "library", limit=0
+            )
+            current_uri_list = [track.uri for track in current_tracks if track.uri]
+
+            positions = tuple(
+                idx for idx, uri in enumerate(current_uri_list) if uri == episode_uri
+            )
+            if positions:
+                self.logger.info(
+                    "Removing finished episode from library playlist: %s", episode_uri
+                )
+                await self.mass.music.playlists.remove_playlist_tracks(
+                    str(playlist.item_id),
+                    positions,
+                    [episode_uri] * len(positions),
+                )
+        except Exception as err:
+            self.logger.warning(
+                "Failed to remove episode from library playlist: %s", err
+            )
 
     async def _sync_library_playlist(self) -> None:
         """Sync the virtual playlist to a real library playlist.
 
-        The sync is additive: new episodes are added and finished episodes
-        (that the plugin previously added) are removed. Manually added
-        episodes are left untouched.
+        Adds new unfinished episodes from monitored podcasts and removes
+        episodes that are finished (played to completion), whether they were
+        added by the plugin or manually by the user. Unfinished episodes are
+        always preserved.
         """
         try:
             playlist = await self._get_or_create_library_playlist()
@@ -264,28 +300,23 @@ class PlaylistManager:
             current_uri_list = [track.uri for track in current_tracks if track.uri]
             current_uris = set(current_uri_list)
 
-            # URIs of unfinished episodes in our virtual playlist
-            virtual_uris = {ep.uri for ep in self._state.episodes}
+            # Check each episode in the library playlist for finished status.
+            # This catches episodes finished while the plugin was offline,
+            # including manually added ones.
+            finished_uris: set[str] = set()
+            for uri in current_uri_list:
+                try:
+                    item = await self.mass.music.get_item_by_uri(uri)
+                    if isinstance(item, PodcastEpisode) and item.fully_played:
+                        finished_uris.add(uri)
+                except Exception:
+                    # If we can't fetch the episode, leave it alone
+                    continue
 
-            # URIs the plugin previously added to the library playlist
-            synced_uris = set(self._state.library_synced_uris)
-
-            # Add: episodes in virtual playlist not yet in the library playlist
-            uris_to_add = [
-                ep.uri for ep in self._state.episodes if ep.uri not in current_uris
-            ]
-
-            # Remove: episodes the plugin synced that are now finished
-            # (no longer in the virtual playlist) and still in the library playlist.
-            # Manually added episodes are never in synced_uris, so they are preserved.
-            uris_to_remove = synced_uris - virtual_uris
+            # Remove finished episodes
             positions_to_remove = tuple(
-                idx
-                for idx, uri in enumerate(current_uri_list)
-                if uri in uris_to_remove
+                idx for idx, uri in enumerate(current_uri_list) if uri in finished_uris
             )
-
-            # Remove finished episodes first
             if positions_to_remove:
                 self.logger.info(
                     "Removing %d finished episodes from library playlist",
@@ -297,7 +328,10 @@ class PlaylistManager:
                     [current_uri_list[idx] for idx in positions_to_remove],
                 )
 
-            # Add new episodes
+            # Add new episodes from virtual playlist that aren't already present
+            uris_to_add = [
+                ep.uri for ep in self._state.episodes if ep.uri not in current_uris
+            ]
             if uris_to_add:
                 self.logger.info(
                     "Adding %d new episodes to library playlist", len(uris_to_add)
@@ -305,13 +339,6 @@ class PlaylistManager:
                 await self.mass.music.playlists.add_playlist_tracks(
                     str(playlist.item_id), uris_to_add
                 )
-
-            # Update tracked synced URIs:
-            # - drop the ones we just removed (finished)
-            # - add the ones we just added
-            self._state.library_synced_uris = list(
-                (synced_uris - uris_to_remove) | set(uris_to_add)
-            )
 
             await self._save_state()
 

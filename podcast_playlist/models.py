@@ -43,7 +43,3 @@ class PlaylistState(DataClassDictMixin):
     podcasts: dict[str, PodcastState] = field(default_factory=dict)
     # Library database ID of the synced playlist (if library sync is enabled)
     library_playlist_id: str | None = None
-    # Episode URIs the plugin has added to the library playlist.
-    # Used to know which episodes are safe to remove when finished,
-    # without touching manually added episodes.
-    library_synced_uris: list[str] = field(default_factory=list)
