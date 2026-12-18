@@ -175,7 +175,7 @@ class PodcastPlaylistProvider(PluginProvider):
         await self.playlist_manager.initialize()
 
     async def loaded_in_mass(self) -> None:
-        """Register the scheduled refresh task."""
+        """Register the scheduled refresh task and trigger an initial refresh."""
         refresh_interval = int(
             self.get_config_value(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL)
         )
@@ -190,15 +190,24 @@ class PodcastPlaylistProvider(PluginProvider):
             schedule=TaskSchedule.hourly(every=refresh_interval),
             initial_delay=10,
         )
+        # The scheduled task's initial_delay is ignored when persisted state
+        # from a previous run exists (e.g. after a config reload). Trigger an
+        # immediate refresh so new configs take effect right away.
+        self.mass.call_later(
+            5,
+            self.playlist_manager.refresh,
+            task_id=f"initial_refresh_{self.instance_id}",
+        )
 
     @override
     async def unload(self, is_removed: bool = False) -> None:
-        """Unregister the refresh task."""
+        """Unregister the refresh task and cancel pending initial refresh."""
         self.logger.debug("Unregistering podcast refresh task (removed=%s)", is_removed)
         self.mass.tasks.unregister_scheduled_task(
             f"refresh_{self.instance_id}",
             clear_persisted_state=is_removed,
         )
+        self.mass.cancel_timer(f"initial_refresh_{self.instance_id}")
 
     @override
     async def on_media_item_played(self, report: MediaItemPlaybackProgressReport) -> None:
