@@ -12,7 +12,6 @@ The following features are **not yet working** or have significant caveats in th
 
 | Feature | Status |
 | --- | --- |
-| **Add to top (library playlist)** | The per-podcast add position only affects the internal tracking order. New episodes are always appended to the end of the library playlist (the MA API does not support inserting at arbitrary positions). |
 | **Offline finish detection** | Episodes finished while the plugin is not running are not automatically removed from the library playlist. They stay until manually removed or played to completion again while the plugin is running. |
 | **Testing** | No integration tests against a live Music Assistant server. Only unit tests for data models and config entries exist. |
 | **Community catalog** | Not yet submitted. Manual installation from source is required. |
@@ -23,7 +22,7 @@ The following features are **not yet working** or have significant caveats in th
 - **Library playlist**: Maintains a real Music Assistant library playlist named **Podcast Playlist** containing only unfinished episodes from your selected podcasts.
 - **Podcast picker**: Select podcasts from your Music Assistant library via a graphical multi-select dropdown.
 - **Initial episode limit**: When a new podcast is added, only its most recent unfinished episodes are added (configurable) instead of its entire history.
-- **Per-podcast ordering**: Choose individually for each podcast whether new episodes are added to the top (newest first) or bottom (oldest first) of the internal tracking order.
+- **Per-podcast ordering**: Choose individually for each podcast whether new episodes are added to the top (newest first, moved above existing content) or bottom (oldest first, appended) of the playlist.
 - **Automatic cleanup**: Episodes are removed from the playlist when they are played to completion.
 
 ## Installation
@@ -41,7 +40,7 @@ After adding the plugin, configure it under **Settings → Plugins → Podcast P
 | Setting | Description | Default |
 | --- | --- | --- |
 | **Podcasts** | Select podcasts from your library via a multi-select dropdown. All podcasts in your MA library are available (add RSS feeds via MA's built-in podcast providers first). | None |
-| **Add position** (per podcast) | After selecting podcasts, each one gets its own **Add position** setting under "Per-podcast options": **top** (newest first) or **bottom** (oldest first). Reopen the settings page after selecting podcasts to see these entries. | Top |
+| **Add position** (per podcast) | After selecting podcasts, each one gets its own **Add position** setting under "Per-podcast options": **top** (newest first — episodes are moved to the top of the playlist) or **bottom** (oldest first — appended at the end). Reopen the settings page after selecting podcasts to see these entries. | Top |
 | **Playlist** (per podcast) | Each podcast also gets a **Playlist** dropdown under "Per-podcast options": **Default** routes its episodes to the main managed playlist, or pick a specific compatible playlist to route that podcast's episodes elsewhere. | Default |
 | **Refresh interval** | How often to check for new episodes, in hours. | 1 |
 | **Initial episode limit** | When a new podcast is added, only this many of its most recent unfinished episodes are added to the playlist instead of its entire history. Episodes beyond the limit are marked as known and never added later. | 5 |

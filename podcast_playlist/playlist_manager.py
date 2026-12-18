@@ -19,6 +19,7 @@ from music_assistant_models.media_items import (
 
 from .const import (
     ADD_POSITION_BOTTOM,
+    ADD_POSITION_TOP,
     CACHE_CATEGORY_STATE,
     CACHE_KEY_TRACKED_EPISODES,
     CONF_ADD_POSITION_PREFIX,
@@ -386,50 +387,130 @@ class PlaylistManager:
     async def _sync_library_playlists(self) -> None:
         """Sync tracked episodes to their target playlists.
 
-        Episodes are grouped by target playlist: the main managed playlist
-        (PLAYLIST_DEFAULT) or a per-podcast override. This sync is add-only:
-        episodes are never removed during sync — removal happens exclusively
-        through the real-time playback callback (mark_episode_finished), so
-        manually added episodes (even previously finished ones) are not
-        removed until they are played to completion again.
+        Episodes are grouped by target playlist and podcast, preserving
+        their order in the tracked state. This sync is add-only: episodes
+        are never removed during sync — removal happens exclusively through
+        the real-time playback callback (mark_episode_finished), so manually
+        added episodes (even previously finished ones) are not removed until
+        they are played to completion again.
+
+        The per-podcast add position is honored: "bottom" appends episodes
+        in bulk, "top" adds them and then moves them as a block to the top
+        of the playlist, so newest additions end up above older content.
         """
         try:
-            # Group tracked episode URIs by target playlist key
-            groups: dict[str, list[str]] = {}
+            # Group tracked episode URIs by target playlist key and podcast
+            groups: dict[str, dict[str, list[str]]] = {}
             for episode in self._state.episodes:
                 key = self._get_playlist_choice_for_podcast(episode.podcast_uri)
-                groups.setdefault(key, []).append(episode.uri)
+                groups.setdefault(key, {}).setdefault(episode.podcast_uri, []).append(
+                    episode.uri
+                )
 
-            for key, uris in groups.items():
+            for key, podcast_groups in groups.items():
                 playlist = await self._resolve_sync_target(key)
                 if playlist is None:
                     continue
                 if key == PLAYLIST_DEFAULT:
                     self._state.library_playlist_id = str(playlist.item_id)
-
-                # Get current tracks in the target playlist
-                current_tracks = await self.mass.music.playlists.tracks(
-                    str(playlist.item_id), "library", limit=0
+                await self._sync_playlist_groups(
+                    str(playlist.item_id), playlist.name, podcast_groups
                 )
-                current_uris = {track.uri for track in current_tracks if track.uri}
-
-                # Add episodes that aren't already present. Never remove
-                # anything — removal is handled by the playback callback.
-                uris_to_add = [uri for uri in uris if uri not in current_uris]
-                if uris_to_add:
-                    self.logger.info(
-                        "Adding %d new episodes to playlist '%s'",
-                        len(uris_to_add),
-                        playlist.name,
-                    )
-                    await self.mass.music.playlists.add_playlist_tracks(
-                        str(playlist.item_id), uris_to_add
-                    )
 
             await self._save_state()
 
         except Exception as err:
             self.logger.warning("Failed to sync library playlists: %s", err)
+
+    async def _sync_playlist_groups(
+        self, playlist_id: str, playlist_name: str, podcast_groups: dict[str, list[str]]
+    ) -> None:
+        """Add the missing episodes of each podcast group to one playlist.
+
+        Top-positioned podcasts are moved as a block to the top, stacking in
+        group order below previously placed top blocks; bottom-positioned
+        podcasts are appended in bulk.
+        """
+        top_cursor = 1
+        for podcast_uri, uris in podcast_groups.items():
+            current_tracks = await self.mass.music.playlists.tracks(
+                playlist_id, "library", limit=0
+            )
+            current_uris = {track.uri for track in current_tracks if track.uri}
+
+            # Add episodes that aren't already present. Never remove
+            # anything — removal is handled by the playback callback.
+            uris_to_add = [uri for uri in uris if uri not in current_uris]
+            if not uris_to_add:
+                continue
+
+            add_position = self.provider.get_config_value(
+                f"{CONF_ADD_POSITION_PREFIX}{podcast_uri}", DEFAULT_ADD_POSITION
+            )
+            if add_position != ADD_POSITION_TOP:
+                self.logger.info(
+                    "Adding %d new episodes to playlist '%s'",
+                    len(uris_to_add),
+                    playlist_name,
+                )
+                await self.mass.music.playlists.add_playlist_tracks(playlist_id, uris_to_add)
+                continue
+
+            # Top: add synchronously one by one (each appends at the end),
+            # then move the whole block to the top in one operation.
+            self.logger.info(
+                "Adding %d new episodes to top of playlist '%s'",
+                len(uris_to_add),
+                playlist_name,
+            )
+            for uri in uris_to_add:
+                await self.mass.music.playlists.add_playlist_track(playlist_id, uri)
+            await self._move_block_to(playlist_id, uris_to_add, top_cursor)
+            top_cursor += len(uris_to_add)
+
+    async def _move_block_to(self, playlist_id: str, uris: list[str], to_position: int) -> None:
+        """Move the given episodes as one block to a playlist position.
+
+        The block keeps its internal order. When the move is not possible
+        (e.g. an MA version without block moves, or a concurrent edit
+        invalidated the positions), the episodes simply remain appended.
+        """
+        try:
+            current_tracks = await self.mass.music.playlists.tracks(
+                playlist_id, "library", limit=0
+            )
+            # Map each uri to its last 1-based position (newly added episodes
+            # are appended at the end), then sort the pairs by position so the
+            # position/uri guard lists stay aligned.
+            pairs = sorted(
+                (pos, uri)
+                for uri in uris
+                for pos in [
+                    next(
+                        (
+                            i + 1
+                            for i in range(len(current_tracks) - 1, -1, -1)
+                            if getattr(current_tracks[i], "uri", None) == uri
+                        ),
+                        None,
+                    )
+                ]
+                if pos is not None
+            )
+            if not pairs:
+                return
+            positions = [pos for pos, _ in pairs]
+            guard_uris = [uri for _, uri in pairs]
+            await self.mass.music.playlists.move_playlist_tracks(
+                playlist_id, positions, to_position=to_position, uris=guard_uris
+            )
+        except Exception as err:
+            self.logger.warning(
+                "Could not move episodes to position %d of playlist (they remain "
+                "appended): %s",
+                to_position,
+                err,
+            )
 
     async def _resolve_main_playlist(self, create: bool) -> Playlist | None:
         """Resolve the main managed playlist.
