@@ -526,6 +526,11 @@ class PlaylistManager:
         4. When create is True, a newly created playlist under a name that
            does not collide with any existing playlist. When create is
            False (removal path), None is returned instead.
+
+        While the setting is on "Create New", resolving a main playlist
+        (stored or newly created) also persists that playlist's ID as the
+        config value, so the settings dropdown shows the playlist actually
+        being managed instead of staying on "Create New".
         """
         choice = str(
             self.provider.get_config_value(CONF_MANAGED_PLAYLIST, DEFAULT_MANAGED_PLAYLIST)
@@ -550,6 +555,7 @@ class PlaylistManager:
                     self._state.library_playlist_id, "library"
                 )
                 if playlist:
+                    self._reflect_main_playlist_choice(playlist, choice)
                     return playlist
             except Exception:
                 # Playlist was deleted, clear the stored ID
@@ -585,10 +591,37 @@ class PlaylistManager:
                 media_types=[MediaType.PODCAST_EPISODE],
                 provider_instance_or_domain=LIBRARY_PLAYLIST_PROVIDER,
             )
+            self._reflect_main_playlist_choice(playlist, choice)
             return playlist
         except Exception as err:
             self.logger.warning("Failed to create library playlist: %s", err)
             return None
+
+    def _reflect_main_playlist_choice(self, playlist: Playlist, choice: str) -> None:
+        """Point the managed-playlist setting at the playlist actually managed.
+
+        When the setting is still on "Create New" while a main playlist
+        exists (created earlier or just now), persist the playlist's ID as
+        the config value so the settings dropdown shows the playlist being
+        managed. An explicit user selection is never overridden, and
+        selecting "Create New" again still creates a fresh playlist (the
+        changed selection drops the stored playlist ID above).
+        """
+        if choice != MANAGED_PLAYLIST_CREATE_NEW:
+            return
+        playlist_id = str(playlist.item_id)
+        if self._state.playlist_choice == playlist_id:
+            return
+        self.logger.info(
+            "Updating managed playlist setting to '%s' (id: %s)", playlist.name, playlist_id
+        )
+        self._state.playlist_choice = playlist_id
+        try:
+            self.mass.config.set_raw_provider_config_value(
+                self.provider.instance_id, CONF_MANAGED_PLAYLIST, playlist_id
+            )
+        except Exception as err:
+            self.logger.warning("Failed to update managed playlist setting: %s", err)
 
     async def _available_playlist_name(self) -> str:
         """Return a name for a new playlist that no existing playlist uses.

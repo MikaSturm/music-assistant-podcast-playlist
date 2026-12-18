@@ -45,7 +45,7 @@ After adding the plugin, configure it under **Settings → Plugins → Podcast P
 | **Playlist** (per podcast) | Each podcast also gets a **Playlist** dropdown under "Per-podcast options": **Default** routes its episodes to the main managed playlist, or pick a specific compatible playlist to route that podcast's episodes elsewhere. | Default |
 | **Refresh interval** | How often to check for new episodes, in hours. | 1 |
 | **Initial episode limit** | When a new podcast is added, only this many of its most recent unfinished episodes are added to the playlist instead of its entire history. Episodes beyond the limit are marked as known and never added later. | 5 |
-| **Managed playlist** | Dropdown to select which playlist the plugin manages. Lists **Create New** plus all compatible playlists (builtin provider, editable, supporting podcast episodes) — incompatible playlists are never offered. Changing the selection takes effect on the next refresh. | Create New |
+| **Managed playlist** | Dropdown to select which playlist the plugin manages. Lists **Create New** plus all compatible playlists (builtin provider, editable, supporting podcast episodes) — incompatible playlists are never offered. Changing the selection takes effect on the next refresh. When the plugin creates a playlist (or already manages one while the setting is on Create New), the setting automatically switches to that playlist. | Create New |
 
 ## Usage
 
@@ -59,7 +59,7 @@ This means you can use the library playlist as your personal listening queue —
 
 You can find the playlist in your Music Assistant library under **Playlists → Podcast Playlist** and play it on any player. Feel free to rename it — the plugin tracks the playlist by its ID, not its name, and keeps maintaining it after a rename.
 
-**Choosing the playlist:** use the **Managed playlist** dropdown in the settings to pick which playlist the plugin manages. Only compatible playlists are listed (builtin provider, editable, supporting podcast episodes) — playlists from music services, read-only playlists, and track-only playlists are never offered. Select **Create New** to have the plugin create a fresh playlist (named **Podcast Playlist**, or **Podcast Playlist (1)**, **(2)**, … if that name is taken). Changing the selection takes effect on the next refresh; the previously managed playlist is left untouched.
+**Choosing the playlist:** use the **Managed playlist** dropdown in the settings to pick which playlist the plugin manages. Only compatible playlists are listed (builtin provider, editable, supporting podcast episodes) — playlists from music services, read-only playlists, and track-only playlists are never offered. Select **Create New** to have the plugin create a fresh playlist (named **Podcast Playlist**, or **Podcast Playlist (1)**, **(2)**, … if that name is taken); the setting then automatically switches to the created playlist. Changing the selection takes effect on the next refresh; the previously managed playlist is left untouched.
 
 **Per-podcast playlists:** each selected podcast also gets a **Playlist** dropdown under "Per-podcast options". **Default** routes that podcast's episodes to the main managed playlist; picking a specific playlist routes its episodes there instead. Routing follows the current setting on every sync (add-only: episodes already in a previous playlist stay there until played to completion). Finished episodes are removed from every managed playlist that contains them.
 
