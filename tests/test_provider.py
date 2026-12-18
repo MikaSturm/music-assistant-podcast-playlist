@@ -13,9 +13,6 @@ from podcast_playlist.const import (
     CONF_PLAYLIST_PREFIX,
     CONF_PODCASTS,
     CONF_REFRESH_INTERVAL,
-    CONF_RSS_FEEDS,
-    DEFAULT_ADD_POSITION,
-    DEFAULT_REFRESH_INTERVAL,
 )
 
 
@@ -61,7 +58,7 @@ async def test_provider_config_entries(
     mock_mass: MagicMock, mock_manifest: MagicMock, mock_config: MagicMock
 ) -> None:
     """Test that the provider returns the expected base config entries."""
-    from podcast_playlist import PodcastPlaylistProvider, SUPPORTED_FEATURES
+    from podcast_playlist import SUPPORTED_FEATURES, PodcastPlaylistProvider
 
     provider = PodcastPlaylistProvider(
         mock_mass, mock_manifest, mock_config, SUPPORTED_FEATURES
@@ -70,7 +67,6 @@ async def test_provider_config_entries(
 
     keys = {entry.key for entry in entries}
     assert CONF_PODCASTS in keys
-    assert CONF_RSS_FEEDS in keys
     assert CONF_REFRESH_INTERVAL in keys
     assert CONF_INITIAL_EPISODE_LIMIT in keys
     assert CONF_MANAGED_PLAYLIST in keys
@@ -80,7 +76,7 @@ async def test_provider_per_podcast_config_entries(
     mock_mass: MagicMock, mock_manifest: MagicMock, mock_config: MagicMock
 ) -> None:
     """Test that per-podcast entries are generated for selected podcasts."""
-    from podcast_playlist import PodcastPlaylistProvider, SUPPORTED_FEATURES
+    from podcast_playlist import SUPPORTED_FEATURES, PodcastPlaylistProvider
 
     # Simulate two selected podcasts
     selected = ["library://podcast/1", "library://podcast/2"]

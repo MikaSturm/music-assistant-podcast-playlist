@@ -26,7 +26,6 @@ from .const import (
     CONF_MANAGED_PLAYLIST,
     CONF_PLAYLIST_PREFIX,
     CONF_PODCASTS,
-    CONF_RSS_FEEDS,
     DEFAULT_ADD_POSITION,
     DEFAULT_INITIAL_EPISODE_LIMIT,
     DEFAULT_MANAGED_PLAYLIST,
@@ -140,7 +139,11 @@ class PlaylistManager:
             )
 
     def _get_configured_podcast_uris(self) -> list[str]:
-        """Return the list of configured podcast URIs."""
+        """Return the list of configured podcast URIs (library podcasts only).
+
+        RSS feeds are added to the library via MA's built-in podcast
+        providers, so this plugin only monitors library podcasts.
+        """
         uris: list[str] = []
 
         # Library podcasts (multi-value config)
@@ -149,14 +152,6 @@ class PlaylistManager:
             uris.extend(str(uri) for uri in library_podcasts if uri)
         elif isinstance(library_podcasts, str) and library_podcasts:
             uris.append(library_podcasts)
-
-        # RSS feed URLs (multi-value config)
-        rss_feeds = self.provider.get_config_value(CONF_RSS_FEEDS, [])
-        if isinstance(rss_feeds, list):
-            uris.extend(str(url) for url in rss_feeds if url)
-        elif isinstance(rss_feeds, str) and rss_feeds:
-            # Support one-per-line format
-            uris.extend(line.strip() for line in rss_feeds.splitlines() if line.strip())
 
         return uris
 

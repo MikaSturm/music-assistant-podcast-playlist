@@ -12,7 +12,6 @@ The following features are **not yet working** or have significant caveats in th
 
 | Feature | Status |
 | --- | --- |
-| **RSS feed URLs** | Not working. The config field accepts URLs, but they are resolved as Music Assistant URIs, not fetched as external feeds. Only podcasts already in your MA library (added via a podcast provider like Podcast Index, iTunes, or RSS Feed) will be monitored. |
 | **Add to top (library playlist)** | The per-podcast add position only affects the internal tracking order. New episodes are always appended to the end of the library playlist (the MA API does not support inserting at arbitrary positions). |
 | **Offline finish detection** | Episodes finished while the plugin is not running are not automatically removed from the library playlist. They stay until manually removed or played to completion again while the plugin is running. |
 | **Testing** | No integration tests against a live Music Assistant server. Only unit tests for data models and config entries exist. |
@@ -41,8 +40,7 @@ After adding the plugin, configure it under **Settings → Plugins → Podcast P
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| **Podcasts** | Select podcasts from your library via a multi-select dropdown. All podcasts in your MA library are available. | None |
-| **RSS feed URLs** | Not yet working — see [Known Limitations](#known-limitations). | None |
+| **Podcasts** | Select podcasts from your library via a multi-select dropdown. All podcasts in your MA library are available (add RSS feeds via MA's built-in podcast providers first). | None |
 | **Add position** (per podcast) | After selecting podcasts, each one gets its own **Add position** setting under "Per-podcast options": **top** (newest first) or **bottom** (oldest first). Reopen the settings page after selecting podcasts to see these entries. | Top |
 | **Playlist** (per podcast) | Each podcast also gets a **Playlist** dropdown under "Per-podcast options": **Default** routes its episodes to the main managed playlist, or pick a specific compatible playlist to route that podcast's episodes elsewhere. | Default |
 | **Refresh interval** | How often to check for new episodes, in hours. | 1 |

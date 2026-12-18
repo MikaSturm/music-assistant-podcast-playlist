@@ -4,10 +4,6 @@
       "label": "Podcasts",
       "description": "Select the podcasts from your library to monitor for new episodes."
     },
-    "rss_feeds": {
-      "label": "RSS feed URLs",
-      "description": "Additional podcast RSS feed URLs to monitor (one per line). Note: not yet functional in this alpha version."
-    },
     "refresh_interval": {
       "label": "Refresh interval (hours)",
       "description": "How often to check the selected podcasts for new episodes."

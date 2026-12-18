@@ -12,7 +12,6 @@ SUPPORTED_FEATURES = {
 
 # Config keys
 CONF_PODCASTS = "podcasts"
-CONF_RSS_FEEDS = "rss_feeds"
 CONF_REFRESH_INTERVAL = "refresh_interval"
 CONF_INITIAL_EPISODE_LIMIT = "initial_episode_limit"
 CONF_MANAGED_PLAYLIST = "managed_playlist"

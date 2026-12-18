@@ -23,7 +23,6 @@ from .const import (
     CONF_PLAYLIST_PREFIX,
     CONF_PODCASTS,
     CONF_REFRESH_INTERVAL,
-    CONF_RSS_FEEDS,
     DEFAULT_ADD_POSITION,
     DEFAULT_INITIAL_EPISODE_LIMIT,
     DEFAULT_MANAGED_PLAYLIST,
@@ -80,18 +79,6 @@ class PodcastPlaylistProvider(PluginProvider):
                 key=CONF_PODCASTS,
                 type=ConfigEntryType.STRING,
                 options=podcast_options,
-                default_value=[],
-                multi_value=True,
-                required=False,
-                category="podcast_selection",
-            ),
-        )
-
-        # RSS feeds (kept as text input for now)
-        entries.append(
-            ConfigEntry(
-                key=CONF_RSS_FEEDS,
-                type=ConfigEntryType.STRING,
                 default_value=[],
                 multi_value=True,
                 required=False,

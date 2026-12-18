@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
-
-import pytest
-
 from podcast_playlist.const import (
     ADD_POSITION_BOTTOM,
     ADD_POSITION_TOP,
@@ -14,7 +10,6 @@ from podcast_playlist.const import (
     CONF_MANAGED_PLAYLIST,
     CONF_PODCASTS,
     CONF_REFRESH_INTERVAL,
-    CONF_RSS_FEEDS,
     DEFAULT_ADD_POSITION,
     DEFAULT_INITIAL_EPISODE_LIMIT,
     DEFAULT_MANAGED_PLAYLIST,
@@ -96,7 +91,6 @@ def test_const_values() -> None:
     assert DEFAULT_INITIAL_EPISODE_LIMIT == 5
     assert LIBRARY_PLAYLIST_NAME == "Podcast Playlist"
     assert CONF_PODCASTS == "podcasts"
-    assert CONF_RSS_FEEDS == "rss_feeds"
     assert CONF_ADD_POSITION_PREFIX == "add_position_"
     assert CONF_REFRESH_INTERVAL == "refresh_interval"
     assert CONF_INITIAL_EPISODE_LIMIT == "initial_episode_limit"
