@@ -19,6 +19,7 @@ from music_assistant_models.media_items import (
 
 from .const import (
     ADD_POSITION_BOTTOM,
+    CACHE_CATEGORY_STATE,
     CACHE_KEY_TRACKED_EPISODES,
     CONF_ADD_POSITION_PREFIX,
     CONF_INITIAL_EPISODE_LIMIT,
@@ -29,7 +30,6 @@ from .const import (
     DEFAULT_ADD_POSITION,
     DEFAULT_INITIAL_EPISODE_LIMIT,
     DEFAULT_MANAGED_PLAYLIST,
-    DOMAIN,
     LIBRARY_PLAYLIST_NAME,
     LIBRARY_PLAYLIST_PROVIDER,
     MANAGED_PLAYLIST_CREATE_NEW,
@@ -68,13 +68,20 @@ class PlaylistManager:
         self.provider = provider
         self.mass = provider.mass
         self.logger = provider.logger
+        # Cache entries are scoped per provider instance so a reinstall
+        # (new instance id) starts fresh and instances do not share state.
+        self._cache_provider = provider.instance_id
         self._state: PlaylistState = PlaylistState()
         self._lock = asyncio.Lock()
 
     async def initialize(self) -> None:
         """Load persisted state from cache."""
         async with self._lock:
-            cached = await self.mass.cache.get(CACHE_KEY_TRACKED_EPISODES, category=DOMAIN)
+            cached = await self.mass.cache.get(
+                CACHE_KEY_TRACKED_EPISODES,
+                provider=self._cache_provider,
+                category=CACHE_CATEGORY_STATE,
+            )
             if cached:
                 try:
                     self._state = PlaylistState.from_dict(cached)
@@ -85,12 +92,21 @@ class PlaylistManager:
                     self.logger.warning("Failed to restore playlist state: %s", err)
                     self._state = PlaylistState()
 
+    async def clear_state(self) -> None:
+        """Delete the persisted state from cache (used when the plugin is removed)."""
+        await self.mass.cache.delete(
+            CACHE_KEY_TRACKED_EPISODES,
+            provider=self._cache_provider,
+            category=CACHE_CATEGORY_STATE,
+        )
+
     async def _save_state(self) -> None:
         """Persist state to cache."""
         await self.mass.cache.set(
             CACHE_KEY_TRACKED_EPISODES,
             self._state.to_dict(),
-            category=DOMAIN,
+            provider=self._cache_provider,
+            category=CACHE_CATEGORY_STATE,
         )
 
     async def refresh(self) -> None:

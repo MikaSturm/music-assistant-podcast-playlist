@@ -253,13 +253,17 @@ class PodcastPlaylistProvider(PluginProvider):
 
     @override
     async def unload(self, is_removed: bool = False) -> None:
-        """Unregister the refresh task and cancel pending initial refresh."""
+        """Unregister the refresh task, cancel pending refresh and clear state on removal."""
         self.logger.debug("Unregistering podcast refresh task (removed=%s)", is_removed)
         self.mass.tasks.unregister_scheduled_task(
             f"refresh_{self.instance_id}",
             clear_persisted_state=is_removed,
         )
         self.mass.cancel_timer(f"initial_refresh_{self.instance_id}")
+        if is_removed and hasattr(self, "playlist_manager"):
+            # Delete the persisted state so a reinstall starts fresh
+            # instead of resurrecting the previous instance's episodes.
+            await self.playlist_manager.clear_state()
 
     @override
     async def on_media_item_played(self, report: MediaItemPlaybackProgressReport) -> None:

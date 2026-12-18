@@ -55,6 +55,12 @@ INITIAL_EPISODE_LIMIT_MAX = 50
 # Cache key for storing tracked episode state
 CACHE_KEY_TRACKED_EPISODES = "tracked_episodes"
 
+# Cache category (int) for the persisted plugin state. Entries are scoped
+# per provider instance via the cache `provider` parameter, so a reinstall
+# (new instance id) starts with fresh state and multiple instances do not
+# share state.
+CACHE_CATEGORY_STATE = 1
+
 # Maximum number of episodes to fetch per podcast
 MAX_EPISODES_PER_PODCAST = 50
 
