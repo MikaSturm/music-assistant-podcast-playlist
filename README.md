@@ -1,6 +1,23 @@
 # Podcast Playlist for Music Assistant
 
+> [!WARNING]
+> **Alpha version — expect bugs and breaking changes.**
+> This plugin is in early development. It has not been tested against a live Music Assistant server and is not yet submitted to the community catalog. Some advertised features are not fully working yet — see [Known Limitations](#known-limitations) below.
+
 A Music Assistant plugin that maintains a playlist of new, unfinished episodes from selected podcasts. New episodes are automatically added to the playlist, and finished episodes are automatically removed.
+
+## Known Limitations
+
+The following features are **not yet working** or have significant caveats in this alpha version:
+
+| Feature | Status |
+| --- | --- |
+| **RSS feed URLs** | Not working. The config field accepts URLs, but they are resolved as Music Assistant URIs, not fetched as external feeds. Only podcasts already in your MA library (added via a podcast provider like Podcast Index, iTunes, or RSS Feed) will be monitored. |
+| **Podcast picker** | No graphical picker. Podcasts must be entered as URIs (e.g. `library://podcast/123`) in a plain text field. |
+| **Add to top (library playlist)** | Only affects the virtual playlist. New episodes are always appended to the end of the synced library playlist (the MA API does not support inserting at arbitrary positions). |
+| **Offline finish detection** | Episodes finished while the plugin is not running are not automatically removed from the library playlist. They stay until manually removed or played to completion again while the plugin is running. |
+| **Testing** | No integration tests against a live Music Assistant server. Only unit tests for data models and config entries exist. |
+| **Community catalog** | Not yet submitted. Manual installation from source is required. |
 
 ## Features
 
@@ -13,11 +30,11 @@ A Music Assistant plugin that maintains a playlist of new, unfinished episodes f
 
 ## Installation
 
-This plugin is a community provider for Music Assistant. To install it:
+This plugin is not yet available in the community catalog. To install it manually:
 
-1. Enable the community catalog in the Music Assistant Marketplace.
-2. Search for "Podcast Playlist" and install it.
-3. Add the plugin under **Settings → Plugins**.
+1. Clone this repository into your Music Assistant custom providers directory.
+2. Restart Music Assistant.
+3. Add the plugin under **Settings → Plugins → Podcast Playlist**.
 
 ## Configuration
 
@@ -25,9 +42,9 @@ After adding the plugin, configure it under **Settings → Plugins → Podcast P
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| **Podcasts** | Select podcasts from your Music Assistant library to monitor. | None |
-| **RSS feed URLs** | Additional podcast RSS feed URLs to monitor (one per line). | None |
-| **Add new episodes** | Where to add new episodes: at the **top** (newest first) or **bottom** (oldest first). | Top |
+| **Podcasts** | Podcast URIs to monitor (e.g. `library://podcast/123`). Plain text entry — no graphical picker yet. | None |
+| **RSS feed URLs** | Not yet working — see [Known Limitations](#known-limitations). | None |
+| **Add new episodes** | Where to add new episodes in the virtual playlist: **top** (newest first) or **bottom** (oldest first). Note: the library playlist always appends to the end. | Top |
 | **Refresh interval** | How often to check for new episodes, in hours. | 1 |
 | **Sync to library playlist** | Maintain a real library playlist. New episodes are added. Episodes are removed only when played to completion. | Off |
 
