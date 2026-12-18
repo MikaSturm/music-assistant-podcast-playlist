@@ -15,6 +15,10 @@
     "managed_playlist": {
       "label": "Managed playlist",
       "description": "Select which playlist to manage. Only compatible playlists (builtin provider, editable, supporting podcast episodes) are listed. Choose 'Create New' to create a fresh playlist."
+    },
+    "default_add_position": {
+      "label": "Default add position",
+      "description": "Where new episodes are added by default: bottom (oldest first, appended) or top (newest first, moved above existing content). Per-podcast settings can override this."
     }
   },
   "config_categories": {

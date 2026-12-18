@@ -16,8 +16,10 @@ from music_assistant_models.media_items import Playlist
 
 from .const import (
     ADD_POSITION_BOTTOM,
+    ADD_POSITION_DEFAULT,
     ADD_POSITION_TOP,
     CONF_ADD_POSITION_PREFIX,
+    CONF_DEFAULT_ADD_POSITION,
     CONF_INITIAL_EPISODE_LIMIT,
     CONF_MANAGED_PLAYLIST,
     CONF_PLAYLIST_PREFIX,
@@ -119,6 +121,20 @@ class PodcastPlaylistProvider(PluginProvider):
                 category="playlist_options",
             ),
         )
+        entries.append(
+            ConfigEntry(
+                key=CONF_DEFAULT_ADD_POSITION,
+                type=ConfigEntryType.STRING,
+                options=[
+                    ConfigValueOption(
+                        ADD_POSITION_BOTTOM, title="Bottom (oldest first)"
+                    ),
+                    ConfigValueOption(ADD_POSITION_TOP, title="Top (newest first)"),
+                ],
+                default_value=DEFAULT_ADD_POSITION,
+                category="playlist_options",
+            ),
+        )
 
         # Per-podcast entries for each selected podcast
         selected_podcasts = self.get_config_value(CONF_PODCASTS, [])
@@ -139,13 +155,16 @@ class PodcastPlaylistProvider(PluginProvider):
                         type=ConfigEntryType.STRING,
                         options=[
                             ConfigValueOption(
+                                ADD_POSITION_DEFAULT, title="Default (use main setting)"
+                            ),
+                            ConfigValueOption(
                                 ADD_POSITION_TOP, title="Top (newest first)"
                             ),
                             ConfigValueOption(
                                 ADD_POSITION_BOTTOM, title="Bottom (oldest first)"
                             ),
                         ],
-                        default_value=DEFAULT_ADD_POSITION,
+                        default_value=ADD_POSITION_DEFAULT,
                         category="podcast_options",
                         label=f"Add position: {podcast_name}",
                     ),

@@ -15,6 +15,7 @@ CONF_PODCASTS = "podcasts"
 CONF_REFRESH_INTERVAL = "refresh_interval"
 CONF_INITIAL_EPISODE_LIMIT = "initial_episode_limit"
 CONF_MANAGED_PLAYLIST = "managed_playlist"
+CONF_DEFAULT_ADD_POSITION = "default_add_position"
 
 # Prefix for per-podcast add position config keys.
 # The full key is f"{CONF_ADD_POSITION_PREFIX}{podcast_uri}"
@@ -28,6 +29,10 @@ CONF_PLAYLIST_PREFIX = "playlist_"
 ADD_POSITION_TOP = "top"
 ADD_POSITION_BOTTOM = "bottom"
 
+# Special value of a per-podcast add position override: use the main
+# default_add_position setting. Any other value is an explicit position.
+ADD_POSITION_DEFAULT = "default"
+
 # Special value of a per-podcast playlist override: route the podcast's
 # episodes to the main managed playlist. Any other value is a library
 # playlist ID.
@@ -38,7 +43,7 @@ PLAYLIST_DEFAULT = "default"
 MANAGED_PLAYLIST_CREATE_NEW = "create_new"
 
 # Defaults
-DEFAULT_ADD_POSITION = ADD_POSITION_TOP
+DEFAULT_ADD_POSITION = ADD_POSITION_BOTTOM
 DEFAULT_REFRESH_INTERVAL = 1  # hours
 DEFAULT_INITIAL_EPISODE_LIMIT = 5
 DEFAULT_MANAGED_PLAYLIST = MANAGED_PLAYLIST_CREATE_NEW

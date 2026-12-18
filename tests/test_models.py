@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from podcast_playlist.const import (
     ADD_POSITION_BOTTOM,
+    ADD_POSITION_DEFAULT,
     ADD_POSITION_TOP,
     CONF_ADD_POSITION_PREFIX,
+    CONF_DEFAULT_ADD_POSITION,
     CONF_INITIAL_EPISODE_LIMIT,
     CONF_MANAGED_PLAYLIST,
     CONF_PODCASTS,
@@ -86,12 +88,14 @@ def test_const_values() -> None:
     """Test that constant values are correct."""
     assert ADD_POSITION_TOP == "top"
     assert ADD_POSITION_BOTTOM == "bottom"
-    assert DEFAULT_ADD_POSITION == ADD_POSITION_TOP
+    assert ADD_POSITION_DEFAULT == "default"
+    assert DEFAULT_ADD_POSITION == ADD_POSITION_BOTTOM
     assert DEFAULT_REFRESH_INTERVAL == 1
     assert DEFAULT_INITIAL_EPISODE_LIMIT == 5
     assert LIBRARY_PLAYLIST_NAME == "Podcast Playlist"
     assert CONF_PODCASTS == "podcasts"
     assert CONF_ADD_POSITION_PREFIX == "add_position_"
+    assert CONF_DEFAULT_ADD_POSITION == "default_add_position"
     assert CONF_REFRESH_INTERVAL == "refresh_interval"
     assert CONF_INITIAL_EPISODE_LIMIT == "initial_episode_limit"
     assert CONF_MANAGED_PLAYLIST == "managed_playlist"

@@ -8,6 +8,7 @@ import pytest
 
 from podcast_playlist.const import (
     CONF_ADD_POSITION_PREFIX,
+    CONF_DEFAULT_ADD_POSITION,
     CONF_INITIAL_EPISODE_LIMIT,
     CONF_MANAGED_PLAYLIST,
     CONF_PLAYLIST_PREFIX,
@@ -70,6 +71,7 @@ async def test_provider_config_entries(
     assert CONF_REFRESH_INTERVAL in keys
     assert CONF_INITIAL_EPISODE_LIMIT in keys
     assert CONF_MANAGED_PLAYLIST in keys
+    assert CONF_DEFAULT_ADD_POSITION in keys
 
 
 async def test_provider_per_podcast_config_entries(

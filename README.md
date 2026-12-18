@@ -22,7 +22,7 @@ The following features are **not yet working** or have significant caveats in th
 - **Library playlist**: Maintains a real Music Assistant library playlist named **Podcast Playlist** containing only unfinished episodes from your selected podcasts.
 - **Podcast picker**: Select podcasts from your Music Assistant library via a graphical multi-select dropdown.
 - **Initial episode limit**: When a new podcast is added, only its most recent unfinished episodes are added (configurable) instead of its entire history.
-- **Per-podcast ordering**: Choose individually for each podcast whether new episodes are added to the top (newest first, moved above existing content) or bottom (oldest first, appended) of the playlist.
+- **Per-podcast ordering**: A main **Default add position** setting (bottom by default) controls where new episodes go; each podcast can override it with its own **Add position** choice (Default = use the main setting, top = moved above existing content, bottom = appended).
 - **Automatic cleanup**: Episodes are removed from the playlist when they are played to completion.
 
 ## Installation
@@ -40,7 +40,8 @@ After adding the plugin, configure it under **Settings → Plugins → Podcast P
 | Setting | Description | Default |
 | --- | --- | --- |
 | **Podcasts** | Select podcasts from your library via a multi-select dropdown. All podcasts in your MA library are available (add RSS feeds via MA's built-in podcast providers first). | None |
-| **Add position** (per podcast) | After selecting podcasts, each one gets its own **Add position** setting under "Per-podcast options": **top** (newest first — episodes are moved to the top of the playlist) or **bottom** (oldest first — appended at the end). Reopen the settings page after selecting podcasts to see these entries. | Top |
+| **Default add position** | Main setting for where new episodes are added: **bottom** (oldest first, appended at the end) or **top** (newest first, moved above existing content). Per-podcast settings can override this. | Bottom |
+| **Add position** (per podcast) | After selecting podcasts, each one gets its own **Add position** setting under "Per-podcast options": **Default** (use the main setting), **top** (newest first — moved to the top of the playlist) or **bottom** (oldest first — appended at the end). Reopen the settings page after selecting podcasts to see these entries. | Default |
 | **Playlist** (per podcast) | Each podcast also gets a **Playlist** dropdown under "Per-podcast options": **Default** routes its episodes to the main managed playlist, or pick a specific compatible playlist to route that podcast's episodes elsewhere. | Default |
 | **Refresh interval** | How often to check for new episodes, in hours. | 1 |
 | **Initial episode limit** | When a new podcast is added, only this many of its most recent unfinished episodes are added to the playlist instead of its entire history. Episodes beyond the limit are marked as known and never added later. | 5 |

@@ -19,10 +19,12 @@ from music_assistant_models.media_items import (
 
 from .const import (
     ADD_POSITION_BOTTOM,
+    ADD_POSITION_DEFAULT,
     ADD_POSITION_TOP,
     CACHE_CATEGORY_STATE,
     CACHE_KEY_TRACKED_EPISODES,
     CONF_ADD_POSITION_PREFIX,
+    CONF_DEFAULT_ADD_POSITION,
     CONF_INITIAL_EPISODE_LIMIT,
     CONF_MANAGED_PLAYLIST,
     CONF_PLAYLIST_PREFIX,
@@ -160,11 +162,8 @@ class PlaylistManager:
         """Refresh episodes for a single podcast."""
         self.logger.debug("Refreshing podcast: %s", podcast_uri)
 
-        # Read per-podcast add position, fall back to default
-        position_key = f"{CONF_ADD_POSITION_PREFIX}{podcast_uri}"
-        add_position = self.provider.get_config_value(
-            position_key, DEFAULT_ADD_POSITION
-        )
+        # Read the effective add position (per-podcast override or main setting)
+        add_position = self._get_add_position_for_podcast(podcast_uri)
 
         # Get or create podcast state.
         # A podcast counts as newly added until we have successfully seen
@@ -310,6 +309,25 @@ class PlaylistManager:
         )
         return str(choice) if choice else PLAYLIST_DEFAULT
 
+    def _get_add_position_for_podcast(self, podcast_uri: str) -> str:
+        """Return the effective add position for a podcast.
+
+        A per-podcast override of ADD_POSITION_DEFAULT (or an unset value)
+        falls back to the main default_add_position setting; any other value
+        is an explicit per-podcast position.
+        """
+        choice = self.provider.get_config_value(
+            f"{CONF_ADD_POSITION_PREFIX}{podcast_uri}", ADD_POSITION_DEFAULT
+        )
+        choice = str(choice) if choice else ADD_POSITION_DEFAULT
+        if choice == ADD_POSITION_DEFAULT:
+            return str(
+                self.provider.get_config_value(
+                    CONF_DEFAULT_ADD_POSITION, DEFAULT_ADD_POSITION
+                )
+            )
+        return choice
+
     async def _resolve_selected_playlist(self, playlist_id: str) -> Playlist | None:
         """Resolve a library playlist ID, verifying it is still compatible."""
         try:
@@ -444,9 +462,7 @@ class PlaylistManager:
             if not uris_to_add:
                 continue
 
-            add_position = self.provider.get_config_value(
-                f"{CONF_ADD_POSITION_PREFIX}{podcast_uri}", DEFAULT_ADD_POSITION
-            )
+            add_position = self._get_add_position_for_podcast(podcast_uri)
             if add_position != ADD_POSITION_TOP:
                 self.logger.info(
                     "Adding %d new episodes to playlist '%s'",
