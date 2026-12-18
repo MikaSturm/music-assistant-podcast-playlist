@@ -112,9 +112,7 @@ class PodcastPlaylistProvider(PluginProvider):
                 key=CONF_MANAGED_PLAYLIST,
                 type=ConfigEntryType.STRING,
                 options=[
-                    ConfigValueOption(
-                        value=MANAGED_PLAYLIST_CREATE_NEW, title="Create New"
-                    ),
+                    ConfigValueOption(value=MANAGED_PLAYLIST_CREATE_NEW, title="Create New"),
                     *playlist_options,
                 ],
                 default_value=DEFAULT_MANAGED_PLAYLIST,
@@ -126,9 +124,7 @@ class PodcastPlaylistProvider(PluginProvider):
                 key=CONF_DEFAULT_ADD_POSITION,
                 type=ConfigEntryType.STRING,
                 options=[
-                    ConfigValueOption(
-                        ADD_POSITION_BOTTOM, title="Bottom (oldest first)"
-                    ),
+                    ConfigValueOption(ADD_POSITION_BOTTOM, title="Bottom (oldest first)"),
                     ConfigValueOption(ADD_POSITION_TOP, title="Top (newest first)"),
                 ],
                 default_value=DEFAULT_ADD_POSITION,
@@ -137,13 +133,10 @@ class PodcastPlaylistProvider(PluginProvider):
         )
 
         # Per-podcast entries for each selected podcast
-        selected_podcasts = self.get_config_value(CONF_PODCASTS, [])
+        selected_podcasts: list[str] | str = self.get_config_value(CONF_PODCASTS, [])
         if isinstance(selected_podcasts, list):
             # Build a lookup from URI to podcast name
-            name_map = {
-                str(opt.value): opt.title or str(opt.value)
-                for opt in podcast_options
-            }
+            name_map = {str(opt.value): opt.title or str(opt.value) for opt in podcast_options}
             for podcast_uri in selected_podcasts:
                 if not podcast_uri:
                     continue
@@ -157,12 +150,8 @@ class PodcastPlaylistProvider(PluginProvider):
                             ConfigValueOption(
                                 ADD_POSITION_DEFAULT, title="Default (use main setting)"
                             ),
-                            ConfigValueOption(
-                                ADD_POSITION_TOP, title="Top (newest first)"
-                            ),
-                            ConfigValueOption(
-                                ADD_POSITION_BOTTOM, title="Bottom (oldest first)"
-                            ),
+                            ConfigValueOption(ADD_POSITION_TOP, title="Top (newest first)"),
+                            ConfigValueOption(ADD_POSITION_BOTTOM, title="Bottom (oldest first)"),
                         ],
                         default_value=ADD_POSITION_DEFAULT,
                         category="podcast_options",
@@ -194,9 +183,7 @@ class PodcastPlaylistProvider(PluginProvider):
                 uri = getattr(podcast, "uri", None)
                 name = getattr(podcast, "name", None)
                 if uri and name:
-                    options.append(
-                        ConfigValueOption(value=str(uri), title=str(name))
-                    )
+                    options.append(ConfigValueOption(value=str(uri), title=str(name)))
             return options
         except Exception as err:
             self.logger.warning("Failed to fetch podcast options: %s", err)
@@ -219,9 +206,7 @@ class PodcastPlaylistProvider(PluginProvider):
                 if not is_compatible_playlist(playlist):
                     continue
                 options.append(
-                    ConfigValueOption(
-                        value=str(playlist.item_id), title=str(playlist.name)
-                    )
+                    ConfigValueOption(value=str(playlist.item_id), title=str(playlist.name))
                 )
         except Exception as err:
             self.logger.warning("Failed to fetch playlist options: %s", err)

@@ -61,9 +61,7 @@ async def test_provider_config_entries(
     """Test that the provider returns the expected base config entries."""
     from podcast_playlist import SUPPORTED_FEATURES, PodcastPlaylistProvider
 
-    provider = PodcastPlaylistProvider(
-        mock_mass, mock_manifest, mock_config, SUPPORTED_FEATURES
-    )
+    provider = PodcastPlaylistProvider(mock_mass, mock_manifest, mock_config, SUPPORTED_FEATURES)
     entries = await provider.get_config_entries()
 
     keys = {entry.key for entry in entries}
@@ -93,13 +91,9 @@ async def test_provider_per_podcast_config_entries(
     mock_podcast2 = MagicMock()
     mock_podcast2.uri = "library://podcast/2"
     mock_podcast2.name = "Podcast Two"
-    mock_mass.music.podcasts.library_items = AsyncMock(
-        return_value=[mock_podcast1, mock_podcast2]
-    )
+    mock_mass.music.podcasts.library_items = AsyncMock(return_value=[mock_podcast1, mock_podcast2])
 
-    provider = PodcastPlaylistProvider(
-        mock_mass, mock_manifest, mock_config, SUPPORTED_FEATURES
-    )
+    provider = PodcastPlaylistProvider(mock_mass, mock_manifest, mock_config, SUPPORTED_FEATURES)
     provider.get_config_value = MagicMock(
         side_effect=lambda key, default=None: selected if key == CONF_PODCASTS else default
     )
