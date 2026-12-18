@@ -24,7 +24,7 @@
     },
     "default_add_position": {
       "label": "Standardposition beim Hinzufügen",
-      "description": "Legt fest, wo neue Episoden standardmäßig hinzugefügt werden: unten (um sie in der Erscheinungsreihenfolge abzuspielen) oder oben (um zuerst die neuesten Episoden abzuspielen). Einstellungen pro Podcast können dies überschreiben.",
+      "description": "Legt fest, wo neue Episoden standardmäßig hinzugefügt werden: unten (um ältere Episoden zuerst abzuspielen) oder oben (um neuere Episoden zuerst abzuspielen). Einstellungen pro Podcast können dies überschreiben.",
       "options": {
         "bottom": "Unten (älteste zuerst)",
         "top": "Oben (neueste zuerst)"
