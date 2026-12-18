@@ -24,7 +24,7 @@
     },
     "default_add_position": {
       "label": "Default add position",
-      "description": "Where new episodes are added by default: bottom (to play in order of release) or top (to play newest episodes first). Per-podcast settings can override this.",
+      "description": "Where new episodes are added by default: bottom (to play older episodes first) or top (to play newer episodes first). Per-podcast settings can override this.",
       "options": {
         "bottom": "Bottom (oldest first)",
         "top": "Top (newest first)"
