@@ -40,3 +40,9 @@ CACHE_KEY_TRACKED_EPISODES = "tracked_episodes"
 
 # Maximum number of episodes to keep per podcast in the playlist
 MAX_EPISODES_PER_PODCAST = 50
+
+# Name of the library playlist when sync is enabled
+LIBRARY_PLAYLIST_NAME = "Podcast Playlist"
+
+# Provider used for creating library playlists
+LIBRARY_PLAYLIST_PROVIDER = "builtin"

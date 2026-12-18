@@ -32,6 +32,8 @@ from .const import (
     DEFAULT_ADD_POSITION,
     DEFAULT_SYNC_LIBRARY_PLAYLIST,
     DOMAIN,
+    LIBRARY_PLAYLIST_NAME,
+    LIBRARY_PLAYLIST_PROVIDER,
     MAX_EPISODES_PER_PODCAST,
     PLAYLIST_ID,
     PLAYLIST_NAME,
@@ -105,6 +107,13 @@ class PlaylistManager:
             await self._remove_finished_episodes()
 
             await self._save_state()
+
+            # Sync to library playlist if enabled
+            if self.provider.get_config_value(
+                CONF_SYNC_LIBRARY_PLAYLIST, DEFAULT_SYNC_LIBRARY_PLAYLIST
+            ):
+                await self._sync_library_playlist()
+
             self.logger.debug(
                 "Refresh complete, playlist has %d episodes", len(self._state.episodes)
             )
@@ -235,11 +244,120 @@ class PlaylistManager:
                 await self._sync_library_playlist()
 
     async def _sync_library_playlist(self) -> None:
-        """Sync the virtual playlist to a real library playlist."""
-        # This is a placeholder for the library playlist sync feature.
-        # In a full implementation, this would create/update a real MA playlist
-        # via the music controller's playlist APIs.
-        self.logger.debug("Library playlist sync requested (not yet implemented)")
+        """Sync the virtual playlist to a real library playlist.
+
+        The sync is additive: new episodes are added and finished episodes
+        (that the plugin previously added) are removed. Manually added
+        episodes are left untouched.
+        """
+        try:
+            playlist = await self._get_or_create_library_playlist()
+            if playlist is None:
+                return
+
+            self._state.library_playlist_id = str(playlist.item_id)
+
+            # Get current tracks in the library playlist
+            current_tracks = await self.mass.music.playlists.tracks(
+                str(playlist.item_id), "library", limit=0
+            )
+            current_uri_list = [track.uri for track in current_tracks if track.uri]
+            current_uris = set(current_uri_list)
+
+            # URIs of unfinished episodes in our virtual playlist
+            virtual_uris = {ep.uri for ep in self._state.episodes}
+
+            # URIs the plugin previously added to the library playlist
+            synced_uris = set(self._state.library_synced_uris)
+
+            # Add: episodes in virtual playlist not yet in the library playlist
+            uris_to_add = [
+                ep.uri for ep in self._state.episodes if ep.uri not in current_uris
+            ]
+
+            # Remove: episodes the plugin synced that are now finished
+            # (no longer in the virtual playlist) and still in the library playlist.
+            # Manually added episodes are never in synced_uris, so they are preserved.
+            uris_to_remove = synced_uris - virtual_uris
+            positions_to_remove = tuple(
+                idx
+                for idx, uri in enumerate(current_uri_list)
+                if uri in uris_to_remove
+            )
+
+            # Remove finished episodes first
+            if positions_to_remove:
+                self.logger.info(
+                    "Removing %d finished episodes from library playlist",
+                    len(positions_to_remove),
+                )
+                await self.mass.music.playlists.remove_playlist_tracks(
+                    str(playlist.item_id),
+                    positions_to_remove,
+                    [current_uri_list[idx] for idx in positions_to_remove],
+                )
+
+            # Add new episodes
+            if uris_to_add:
+                self.logger.info(
+                    "Adding %d new episodes to library playlist", len(uris_to_add)
+                )
+                await self.mass.music.playlists.add_playlist_tracks(
+                    str(playlist.item_id), uris_to_add
+                )
+
+            # Update tracked synced URIs:
+            # - drop the ones we just removed (finished)
+            # - add the ones we just added
+            self._state.library_synced_uris = list(
+                (synced_uris - uris_to_remove) | set(uris_to_add)
+            )
+
+            await self._save_state()
+
+        except Exception as err:
+            self.logger.warning("Failed to sync library playlist: %s", err)
+
+    async def _get_or_create_library_playlist(self) -> Playlist | None:
+        """Find or create the library playlist for syncing."""
+        # Try to find by stored ID first
+        if self._state.library_playlist_id:
+            try:
+                playlist = await self.mass.music.playlists.get(
+                    self._state.library_playlist_id, "library"
+                )
+                if playlist and playlist.name == LIBRARY_PLAYLIST_NAME:
+                    return playlist
+            except Exception:
+                # Playlist was deleted, clear the stored ID
+                self._state.library_playlist_id = None
+
+        # Search for existing playlist by name
+        try:
+            playlists = await self.mass.music.playlists.library_items(
+                search=LIBRARY_PLAYLIST_NAME, limit=10
+            )
+            for playlist in playlists:
+                if isinstance(playlist, Playlist) and playlist.name == LIBRARY_PLAYLIST_NAME:
+                    self.logger.info(
+                        "Found existing library playlist: %s", playlist.item_id
+                    )
+                    return playlist
+        except Exception as err:
+            self.logger.debug("Error searching for library playlist: %s", err)
+
+        # Create a new library playlist
+        try:
+            self.logger.info("Creating library playlist: %s", LIBRARY_PLAYLIST_NAME)
+            playlist = await self.mass.music.playlists.create_playlist(
+                LIBRARY_PLAYLIST_NAME,
+                media_types=[MediaType.PODCAST_EPISODE],
+                provider_instance_or_domain=LIBRARY_PLAYLIST_PROVIDER,
+            )
+            return playlist
+        except Exception as err:
+            self.logger.warning("Failed to create library playlist: %s", err)
+            return None
 
     async def browse(
         self, path: str

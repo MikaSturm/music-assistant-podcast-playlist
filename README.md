@@ -9,7 +9,7 @@ A Music Assistant plugin that maintains a playlist of new, unfinished episodes f
 - **Flexible podcast selection**: Choose podcasts from your Music Assistant library or add manual RSS feed URLs.
 - **Configurable ordering**: New episodes can be added to the top (newest first) or bottom (oldest first) of the playlist.
 - **Automatic cleanup**: Episodes are removed from the playlist when they are played to completion.
-- **Library sync** (optional): Optionally sync the playlist to a real Music Assistant library playlist.
+- **Library sync** (optional): Mirror the playlist to a real Music Assistant library playlist. New episodes are added and finished episodes are removed — episodes you add manually are kept.
 
 ## Installation
 
@@ -29,7 +29,7 @@ After adding the plugin, configure it under **Settings → Plugins → Podcast P
 | **RSS feed URLs** | Additional podcast RSS feed URLs to monitor (one per line). | None |
 | **Add new episodes** | Where to add new episodes: at the **top** (newest first) or **bottom** (oldest first). | Top |
 | **Refresh interval** | How often to check for new episodes, in hours. | 1 |
-| **Sync to library playlist** | Also maintain a real Music Assistant library playlist with the same content. | Off |
+| **Sync to library playlist** | Maintain a real library playlist. New episodes are added, finished ones removed. Manual additions are preserved. | Off |
 
 ## Usage
 
@@ -38,6 +38,16 @@ Once configured, the plugin exposes a **Podcast Playlist** under **Browse → Po
 - Play the playlist on any player to listen to your unfinished episodes in order.
 - Episodes are automatically removed when played to completion.
 - New episodes appear automatically on the next refresh cycle.
+
+### Library playlist sync
+
+When **Sync to library playlist** is enabled, the plugin creates and maintains a real Music Assistant library playlist named **Podcast Playlist**. The sync is additive:
+
+- **New episodes** from your monitored podcasts are added automatically.
+- **Finished episodes** (played to completion) are removed automatically.
+- **Manually added episodes** (e.g. older episodes you add yourself) are never removed.
+
+This means you can use the library playlist as your personal listening queue — add any episode you want, and the plugin will keep it up to date with new releases and clean up finished ones.
 
 ## Development
 
