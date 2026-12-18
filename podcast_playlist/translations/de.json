@@ -13,18 +13,18 @@
     },
     "initial_episode_limit": {
       "label": "Limit für anfängliche Episoden",
-      "description": "Wenn ein neuer Podcast hinzugefügt wird, werden nur so viele seiner neuesten, noch nicht vollständig abgespielten Episoden zur Wiedergabeliste hinzugefügt wie hier eingestellt – nicht sein gesamter Verlauf."
+      "description": "Wenn ein neuer Podcast hinzugefügt wird, wird nur diese Anzahl seiner neuesten, noch nicht vollständig abgespielten Episoden zur Wiedergabeliste hinzugefügt – nicht die gesamte Historie."
     },
     "managed_playlist": {
       "label": "Verwaltete Wiedergabeliste",
-      "description": "Wähle aus, welche Wiedergabeliste verwaltet werden soll. Aufgelistet werden nur kompatible Wiedergabelisten (integrierter Anbieter, bearbeitbar und mit Unterstützung für Podcast-Episoden). Wähle „Neu erstellen“, um eine neue Wiedergabeliste zu erstellen.",
+      "description": "Wähle aus, welche Wiedergabeliste verwaltet werden soll. Aufgelistet werden nur kompatible Wiedergabelisten (integrierter Anbieter, bearbeitbar und mit Unterstützung für Podcast-Episoden). Wähle „Neu erstellen“, um eine neue Wiedergabeliste zu erstellen. Einstellungen pro Podcast können dies überschreiben.",
       "options": {
         "create_new": "Neu erstellen"
       }
     },
     "default_add_position": {
       "label": "Standardposition beim Hinzufügen",
-      "description": "Legt fest, wo neue Episoden standardmäßig hinzugefügt werden: unten (älteste zuerst, am Ende angehängt) oder oben (neueste zuerst, über die vorhandenen Inhalte verschoben). Einstellungen pro Podcast können dies überschreiben.",
+      "description": "Legt fest, wo neue Episoden standardmäßig hinzugefügt werden: unten (um sie in der Erscheinungsreihenfolge abzuspielen) oder oben (um zuerst die neuesten Episoden abzuspielen). Einstellungen pro Podcast können dies überschreiben.",
       "options": {
         "bottom": "Unten (älteste zuerst)",
         "top": "Oben (neueste zuerst)"
