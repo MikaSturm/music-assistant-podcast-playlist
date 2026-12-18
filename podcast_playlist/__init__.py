@@ -24,7 +24,7 @@ from music_assistant.models.plugin import PluginProvider
 from .const import (
     ADD_POSITION_BOTTOM,
     ADD_POSITION_TOP,
-    CONF_ADD_POSITION,
+    CONF_ADD_POSITION_PREFIX,
     CONF_PODCASTS,
     CONF_REFRESH_INTERVAL,
     CONF_RSS_FEEDS,
@@ -64,16 +64,32 @@ class PodcastPlaylistProvider(PluginProvider):
 
     @override
     async def get_config_entries(self) -> tuple[ConfigEntry, ...]:
-        """Return the config entries for this provider instance."""
-        return (
+        """Return the config entries for this provider instance.
+
+        Dynamically builds entries based on the current configuration:
+        - Podcast picker with all library podcasts as options
+        - Per-podcast add position setting for each selected podcast
+        """
+        entries: list[ConfigEntry] = []
+
+        # Fetch available podcasts from the library for the picker
+        podcast_options = await self._get_podcast_options()
+
+        # Podcast picker (multi-select from library)
+        entries.append(
             ConfigEntry(
                 key=CONF_PODCASTS,
                 type=ConfigEntryType.STRING,
+                options=podcast_options,
                 default_value=[],
                 multi_value=True,
                 required=False,
                 category="podcast_selection",
             ),
+        )
+
+        # RSS feeds (kept as text input for now)
+        entries.append(
             ConfigEntry(
                 key=CONF_RSS_FEEDS,
                 type=ConfigEntryType.STRING,
@@ -82,16 +98,10 @@ class PodcastPlaylistProvider(PluginProvider):
                 required=False,
                 category="podcast_selection",
             ),
-            ConfigEntry(
-                key=CONF_ADD_POSITION,
-                type=ConfigEntryType.STRING,
-                options=[
-                    ConfigValueOption(ADD_POSITION_TOP, title="Top (newest first)"),
-                    ConfigValueOption(ADD_POSITION_BOTTOM, title="Bottom (oldest first)"),
-                ],
-                default_value=DEFAULT_ADD_POSITION,
-                category="playlist_options",
-            ),
+        )
+
+        # Global settings
+        entries.append(
             ConfigEntry(
                 key=CONF_REFRESH_INTERVAL,
                 type=ConfigEntryType.INTEGER,
@@ -99,6 +109,8 @@ class PodcastPlaylistProvider(PluginProvider):
                 default_value=DEFAULT_REFRESH_INTERVAL,
                 category="playlist_options",
             ),
+        )
+        entries.append(
             ConfigEntry(
                 key=CONF_SYNC_LIBRARY_PLAYLIST,
                 type=ConfigEntryType.BOOLEAN,
@@ -106,6 +118,56 @@ class PodcastPlaylistProvider(PluginProvider):
                 category="playlist_options",
             ),
         )
+
+        # Per-podcast add position entries for each selected podcast
+        selected_podcasts = self.get_config_value(CONF_PODCASTS, [])
+        if isinstance(selected_podcasts, list):
+            # Build a lookup from URI to podcast name
+            name_map = {
+                str(opt.value): opt.title or str(opt.value)
+                for opt in podcast_options
+            }
+            for podcast_uri in selected_podcasts:
+                if not podcast_uri:
+                    continue
+                uri_str = str(podcast_uri)
+                podcast_name = name_map.get(uri_str, uri_str)
+                entries.append(
+                    ConfigEntry(
+                        key=f"{CONF_ADD_POSITION_PREFIX}{uri_str}",
+                        type=ConfigEntryType.STRING,
+                        options=[
+                            ConfigValueOption(
+                                ADD_POSITION_TOP, title="Top (newest first)"
+                            ),
+                            ConfigValueOption(
+                                ADD_POSITION_BOTTOM, title="Bottom (oldest first)"
+                            ),
+                        ],
+                        default_value=DEFAULT_ADD_POSITION,
+                        category="podcast_options",
+                        label=f"Add position: {podcast_name}",
+                    ),
+                )
+
+        return tuple(entries)
+
+    async def _get_podcast_options(self) -> list[ConfigValueOption]:
+        """Fetch all podcasts from the library for the picker options."""
+        try:
+            podcasts = await self.mass.music.podcasts.library_items(limit=500)
+            options: list[ConfigValueOption] = []
+            for podcast in podcasts:
+                uri = getattr(podcast, "uri", None)
+                name = getattr(podcast, "name", None)
+                if uri and name:
+                    options.append(
+                        ConfigValueOption(value=str(uri), title=str(name))
+                    )
+            return options
+        except Exception as err:
+            self.logger.warning("Failed to fetch podcast options: %s", err)
+            return []
 
     async def handle_async_init(self) -> None:
         """Initialize the playlist manager."""

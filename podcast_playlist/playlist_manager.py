@@ -25,7 +25,7 @@ from music_assistant_models.media_items import (
 from .const import (
     ADD_POSITION_BOTTOM,
     CACHE_KEY_TRACKED_EPISODES,
-    CONF_ADD_POSITION,
+    CONF_ADD_POSITION_PREFIX,
     CONF_PODCASTS,
     CONF_RSS_FEEDS,
     CONF_SYNC_LIBRARY_PLAYLIST,
@@ -91,13 +91,9 @@ class PlaylistManager:
                 self.logger.debug("No podcasts configured, skipping refresh")
                 return
 
-            add_position = self.provider.get_config_value(
-                CONF_ADD_POSITION, DEFAULT_ADD_POSITION
-            )
-
             for podcast_uri in podcast_uris:
                 try:
-                    await self._refresh_podcast(podcast_uri, add_position)
+                    await self._refresh_podcast(podcast_uri)
                 except Exception as err:
                     self.logger.warning(
                         "Failed to refresh podcast %s: %s", podcast_uri, err
@@ -139,9 +135,15 @@ class PlaylistManager:
 
         return uris
 
-    async def _refresh_podcast(self, podcast_uri: str, add_position: str) -> None:
+    async def _refresh_podcast(self, podcast_uri: str) -> None:
         """Refresh episodes for a single podcast."""
         self.logger.debug("Refreshing podcast: %s", podcast_uri)
+
+        # Read per-podcast add position, fall back to default
+        position_key = f"{CONF_ADD_POSITION_PREFIX}{podcast_uri}"
+        add_position = self.provider.get_config_value(
+            position_key, DEFAULT_ADD_POSITION
+        )
 
         # Get or create podcast state
         if podcast_uri not in self._state.podcasts:

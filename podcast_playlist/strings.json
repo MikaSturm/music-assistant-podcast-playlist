@@ -6,11 +6,7 @@
     },
     "rss_feeds": {
       "label": "RSS feed URLs",
-      "description": "Additional podcast RSS feed URLs to monitor (one per line). Episodes from these feeds are added alongside your library podcasts."
-    },
-    "add_position": {
-      "label": "Add new episodes",
-      "description": "Where to add new episodes in the playlist."
+      "description": "Additional podcast RSS feed URLs to monitor (one per line). Note: not yet functional in this alpha version."
     },
     "refresh_interval": {
       "label": "Refresh interval (hours)",
@@ -23,7 +19,8 @@
   },
   "config_categories": {
     "podcast_selection": "Podcast selection",
-    "playlist_options": "Playlist options"
+    "playlist_options": "Playlist options",
+    "podcast_options": "Per-podcast options"
   },
   "manifest": {
     "name": "Podcast Playlist",

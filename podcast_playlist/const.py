@@ -18,9 +18,12 @@ SUPPORTED_FEATURES = {
 # Config keys
 CONF_PODCASTS = "podcasts"
 CONF_RSS_FEEDS = "rss_feeds"
-CONF_ADD_POSITION = "add_position"
 CONF_REFRESH_INTERVAL = "refresh_interval"
 CONF_SYNC_LIBRARY_PLAYLIST = "sync_library_playlist"
+
+# Prefix for per-podcast add position config keys.
+# The full key is f"{CONF_ADD_POSITION_PREFIX}{podcast_uri}"
+CONF_ADD_POSITION_PREFIX = "add_position_"
 
 # Config values for add_position
 ADD_POSITION_TOP = "top"

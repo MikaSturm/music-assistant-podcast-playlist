@@ -13,8 +13,7 @@ The following features are **not yet working** or have significant caveats in th
 | Feature | Status |
 | --- | --- |
 | **RSS feed URLs** | Not working. The config field accepts URLs, but they are resolved as Music Assistant URIs, not fetched as external feeds. Only podcasts already in your MA library (added via a podcast provider like Podcast Index, iTunes, or RSS Feed) will be monitored. |
-| **Podcast picker** | No graphical picker. Podcasts must be entered as URIs (e.g. `library://podcast/123`) in a plain text field. |
-| **Add to top (library playlist)** | Only affects the virtual playlist. New episodes are always appended to the end of the synced library playlist (the MA API does not support inserting at arbitrary positions). |
+| **Add to top (library playlist)** | The per-podcast add position only affects the virtual playlist. New episodes are always appended to the end of the synced library playlist (the MA API does not support inserting at arbitrary positions). |
 | **Offline finish detection** | Episodes finished while the plugin is not running are not automatically removed from the library playlist. They stay until manually removed or played to completion again while the plugin is running. |
 | **Testing** | No integration tests against a live Music Assistant server. Only unit tests for data models and config entries exist. |
 | **Community catalog** | Not yet submitted. Manual installation from source is required. |
@@ -23,8 +22,8 @@ The following features are **not yet working** or have significant caveats in th
 
 - **Automatic episode tracking**: Monitors selected podcasts for new episodes on a configurable schedule.
 - **Smart playlist**: Maintains a virtual playlist containing only unfinished episodes from your selected podcasts.
-- **Flexible podcast selection**: Choose podcasts from your Music Assistant library or add manual RSS feed URLs.
-- **Configurable ordering**: New episodes can be added to the top (newest first) or bottom (oldest first) of the playlist.
+- **Podcast picker**: Select podcasts from your Music Assistant library via a graphical multi-select dropdown.
+- **Per-podcast ordering**: Choose individually for each podcast whether new episodes are added to the top (newest first) or bottom (oldest first).
 - **Automatic cleanup**: Episodes are removed from the playlist when they are played to completion.
 - **Library sync** (optional): Mirror the playlist to a real Music Assistant library playlist. New episodes are added automatically. Episodes are removed only when played to completion — including episodes you added manually, which are kept until you finish them.
 
@@ -42,9 +41,9 @@ After adding the plugin, configure it under **Settings → Plugins → Podcast P
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| **Podcasts** | Podcast URIs to monitor (e.g. `library://podcast/123`). Plain text entry — no graphical picker yet. | None |
+| **Podcasts** | Select podcasts from your library via a multi-select dropdown. All podcasts in your MA library are available. | None |
 | **RSS feed URLs** | Not yet working — see [Known Limitations](#known-limitations). | None |
-| **Add new episodes** | Where to add new episodes in the virtual playlist: **top** (newest first) or **bottom** (oldest first). Note: the library playlist always appends to the end. | Top |
+| **Add position** (per podcast) | After selecting podcasts, each one gets its own **Add position** setting under "Per-podcast options": **top** (newest first) or **bottom** (oldest first). Reopen the settings page after selecting podcasts to see these entries. | Top |
 | **Refresh interval** | How often to check for new episodes, in hours. | 1 |
 | **Sync to library playlist** | Maintain a real library playlist. New episodes are added. Episodes are removed only when played to completion. | Off |
 

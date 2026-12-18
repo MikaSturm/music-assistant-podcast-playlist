@@ -9,7 +9,7 @@ import pytest
 from podcast_playlist.const import (
     ADD_POSITION_BOTTOM,
     ADD_POSITION_TOP,
-    CONF_ADD_POSITION,
+    CONF_ADD_POSITION_PREFIX,
     CONF_PODCASTS,
     CONF_REFRESH_INTERVAL,
     CONF_RSS_FEEDS,
@@ -89,5 +89,5 @@ def test_const_values() -> None:
     assert PLAYLIST_NAME == "Podcast Playlist"
     assert CONF_PODCASTS == "podcasts"
     assert CONF_RSS_FEEDS == "rss_feeds"
-    assert CONF_ADD_POSITION == "add_position"
+    assert CONF_ADD_POSITION_PREFIX == "add_position_"
     assert CONF_REFRESH_INTERVAL == "refresh_interval"
