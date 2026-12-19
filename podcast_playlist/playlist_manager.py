@@ -691,13 +691,19 @@ class PlaylistManager:
                 if playlist is None:
                     continue
 
+                # MA playlist positions are 1-based and guarded: remove_playlist_tracks
+                # refuses the removal when the item at a position no longer matches the
+                # given uri ("playlist changed since it was listed"). Use each track's own
+                # position from the listing (falling back to 1-based enumeration) over the
+                # unfiltered track list, so positions can never shift. force_refresh aligns
+                # our listing with the fresh listing the guard checks against.
                 current_tracks = await self.mass.music.playlists.tracks(
-                    str(playlist.item_id), "library", limit=0
+                    str(playlist.item_id), "library", force_refresh=True, limit=0
                 )
-                current_uri_list = [track.uri for track in current_tracks if track.uri]
-
                 positions = tuple(
-                    idx for idx, uri in enumerate(current_uri_list) if uri == episode_uri
+                    getattr(track, "position", None) or idx
+                    for idx, track in enumerate(current_tracks, start=1)
+                    if getattr(track, "uri", None) == episode_uri
                 )
                 if positions:
                     self.logger.info(
