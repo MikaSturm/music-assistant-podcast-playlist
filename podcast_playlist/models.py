@@ -31,6 +31,9 @@ class PodcastState(DataClassDictMixin):
     known_episode_uris: list[str] = field(default_factory=list)
     # Timestamp of the most recent refresh
     last_refresh: datetime | None = None
+    # Path of the podcast's current thumb image, used for cover change
+    # detection (recorded on every refresh, refreshed on cover regeneration)
+    cover_path: str | None = None
 
 
 @dataclass
@@ -60,3 +63,7 @@ class PlaylistState(DataClassDictMixin):
     # episode is still fully played at the next check it is removed, if a
     # re-listen cleared the played flag it is kept.
     pending_removal: list[str] = field(default_factory=list)
+    # Maps playlist item_id → fingerprint of the lineup/artwork the current
+    # cover was generated from, so covers are only regenerated when the
+    # configured podcasts or their cover art changed.
+    cover_fingerprints: dict[str, str] = field(default_factory=dict)

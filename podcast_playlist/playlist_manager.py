@@ -7,17 +7,22 @@ playlist of unfinished episodes, and detecting finished episodes.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from music_assistant_models.enums import MediaType
+from music_assistant_models.enums import ImageType, MediaType
 from music_assistant_models.media_items import (
+    MediaItemImage,
     Playlist,
     Podcast,
     PodcastEpisode,
 )
 
+from .collage import create_collage
 from .const import (
     ADD_POSITION_BOTTOM,
     ADD_POSITION_DEFAULT,
@@ -43,6 +48,21 @@ from .models import PlaylistState, PodcastState, TrackedEpisode
 
 if TYPE_CHECKING:
     from . import PodcastPlaylistProvider
+
+# Local copies of MA constants, deliberately NOT imported from
+# music_assistant.constants so the plugin keeps loading on older MA versions.
+# Must match MA's CUSTOM_IMAGES_DIRNAME and the name_prefix used when
+# uploading covers (see _update_playlist_cover).
+CUSTOM_IMAGES_DIR = "custom_images"
+COVER_IMAGE_PREFIX = "podcast_playlist."
+
+
+def _first_thumb_path(item: Podcast) -> str | None:
+    """Return the path of the podcast's first thumb image, if any."""
+    for img in item.metadata.images or []:
+        if img.type == ImageType.THUMB:
+            return img.path
+    return None
 
 
 def is_compatible_playlist(playlist: Playlist) -> bool:
@@ -186,6 +206,8 @@ class PlaylistManager:
                 self.logger.warning("URI %s is not a podcast", podcast_uri)
                 return
             podcast_state.name = podcast.name
+            # Record the current cover art path for cover change detection
+            podcast_state.cover_path = _first_thumb_path(podcast)
         except Exception as err:
             self.logger.warning("Failed to fetch podcast %s: %s", podcast_uri, err)
             return
@@ -462,6 +484,136 @@ class PlaylistManager:
                 )
         return uris
 
+    async def _resolve_cover_target(self, key: str) -> Playlist | None:
+        """Resolve a cover target playlist without resolver side effects.
+
+        Unlike the sync resolvers this never creates playlists, never runs the
+        selection-change detection, and never clears the stored playlist id on
+        a lookup failure — a transient error must not mutate sync state from
+        the cover pass.
+        """
+        if key != PLAYLIST_DEFAULT:
+            return await self._resolve_selected_playlist(key)
+        playlist_id = self._state.library_playlist_id
+        if playlist_id:
+            try:
+                playlist = await self.mass.music.playlists.get(playlist_id, "library")
+            except Exception:
+                return None
+            return playlist if isinstance(playlist, Playlist) else None
+        choice = str(
+            self.provider.get_config_value(CONF_MANAGED_PLAYLIST, DEFAULT_MANAGED_PLAYLIST)
+        )
+        if choice == MANAGED_PLAYLIST_CREATE_NEW:
+            return None
+        return await self._resolve_selected_playlist(choice)
+
+    def _cover_fingerprint(self, podcast_uris: list[str]) -> str:
+        """Fingerprint of the lineup/artwork a playlist cover was generated from.
+
+        Combines the podcast uris with their currently recorded cover paths,
+        so both lineup changes and cover art changes change the fingerprint.
+        """
+        parts = []
+        for uri in podcast_uris:
+            state = self._state.podcasts.get(uri)
+            cover_path = state.cover_path if state is not None else None
+            parts.append(f"{uri}:{cover_path or ''}")
+        return hashlib.sha256("\n".join(sorted(parts)).encode()).hexdigest()
+
+    async def _update_playlist_cover(self, playlist: Playlist, podcast_uris: list[str]) -> None:
+        """Regenerate the playlist's collage cover when lineup/artwork changed.
+
+        The cover is a collage of the configured podcasts' artwork, uploaded
+        as a custom image. It is regenerated whenever the fingerprint of the
+        lineup/artwork changes; user- or provider-set artwork is never
+        overridden. Everything is best-effort: cover generation must never
+        break the sync, and older MA versions without the custom image API
+        simply skip it. The caller holds the state lock.
+        """
+        try:
+            # Imported lazily so older MA versions without these helpers
+            # still load the plugin; the try/except below skips gracefully.
+            from music_assistant.helpers.images import get_image_data
+            from music_assistant_models.unique_list import UniqueList
+
+            playlist_id = str(playlist.item_id)
+            fingerprint = self._cover_fingerprint(podcast_uris)
+            if self._state.cover_fingerprints.get(playlist_id) == fingerprint:
+                return  # nothing changed — the common path
+
+            # Partition current thumbs into ours vs other artwork. If any
+            # thumb is not ours, user/provider artwork wins and we leave the
+            # cover untouched (without recording the fingerprint, so we
+            # regenerate if the user later removes their artwork).
+            images: list[MediaItemImage] = list(playlist.metadata.images or [])
+            thumbs = [img for img in images if img.type == ImageType.THUMB]
+            ours = [
+                img
+                for img in thumbs
+                if img.provider == "builtin"
+                and img.path.startswith(f"{CUSTOM_IMAGES_DIR}/{COVER_IMAGE_PREFIX}")
+            ]
+            if len(ours) != len(thumbs):
+                return
+
+            # Fetch fresh artwork for every podcast in the lineup.
+            image_bytes: list[bytes] = []
+            for uri in podcast_uris:
+                try:
+                    podcast = await self.mass.music.get_item_by_uri(uri)
+                    if not isinstance(podcast, Podcast):
+                        continue
+                    thumb = next(
+                        (
+                            img
+                            for img in podcast.metadata.images or []
+                            if img.type == ImageType.THUMB
+                        ),
+                        None,
+                    )
+                    if thumb is None:
+                        continue
+                    state = self._state.podcasts.get(uri)
+                    if state is not None:
+                        state.cover_path = thumb.path
+                    image_bytes.append(await get_image_data(self.mass, thumb.path, thumb.provider))
+                except Exception as err:
+                    self.logger.warning("Failed to fetch cover art for %s: %s", uri, err)
+            if not image_bytes:
+                return  # retry on the next sync
+
+            # Recompute the fingerprint from the refreshed cover paths.
+            fingerprint = self._cover_fingerprint(podcast_uris)
+            png = await asyncio.to_thread(create_collage, image_bytes)
+            media_image = await self.mass.metadata.store_custom_image(
+                base64.b64encode(png).decode(),
+                name_prefix=f"{COVER_IMAGE_PREFIX}{playlist_id}",
+            )
+
+            # Best-effort delete of the replaced collages so custom_images/
+            # does not orphan files.
+            for old in ours:
+                try:
+                    await self.mass.metadata.delete_custom_image(old)
+                except Exception as err:
+                    self.logger.debug("Failed to delete old cover image: %s", err)
+
+            # Replace the thumb images with the new collage, keeping all
+            # non-thumb images. overwrite=True is required: the default merge
+            # semantics would accumulate the old (deleted) collage thumbs.
+            # The update object is built from the fresh playlist, so name and
+            # all other metadata are preserved.
+            kept = [img for img in images if img.type != ImageType.THUMB]
+            new_metadata = replace(playlist.metadata, images=UniqueList([*kept, media_image]))
+            updated = replace(playlist, metadata=new_metadata)
+            await self.mass.music.playlists.update_playlist(playlist_id, updated, overwrite=True)
+
+            self._state.cover_fingerprints[playlist_id] = fingerprint
+            self.logger.info("Updated collage cover for playlist '%s'", playlist.name)
+        except Exception as err:
+            self.logger.warning("Failed to update cover for playlist '%s': %s", playlist.name, err)
+
     def _get_playlist_choice_for_podcast(self, podcast_uri: str) -> str:
         """Return the target playlist key for a podcast.
 
@@ -566,10 +718,9 @@ class PlaylistManager:
 
         Episodes are grouped by target playlist and podcast, preserving
         their order in the tracked state. This sync is add-only: episodes
-        are never removed during sync — removal happens exclusively through
-        the real-time playback callback (mark_episode_finished), so manually
-        added episodes (even previously finished ones) are not removed until
-        they are played to completion again.
+        are never removed during sync — removal happens through the playlog
+        finish check (check_finished_episodes) and the real-time playback
+        callback (mark_episode_finished).
 
         The per-podcast add position is honored: "bottom" appends episodes
         in bulk, "top" adds them and then moves them as a block to the top
@@ -591,6 +742,20 @@ class PlaylistManager:
                 await self._sync_playlist_groups(
                     str(playlist.item_id), playlist.name, podcast_groups
                 )
+
+            # Update collage covers for all managed playlists, based on the
+            # full configured lineup (not just podcasts with tracked episodes).
+            # Never creates a playlist just for a cover, and uses a
+            # side-effect-free resolver so a transient lookup failure cannot
+            # drop the stored playlist id or choice state.
+            routing: dict[str, list[str]] = {}
+            for uri in self._get_configured_podcast_uris():
+                key = self._get_playlist_choice_for_podcast(uri)
+                routing.setdefault(key, []).append(uri)
+            for key, uris in routing.items():
+                playlist = await self._resolve_cover_target(key)
+                if playlist is not None:
+                    await self._update_playlist_cover(playlist, uris)
 
             await self._save_state()
 

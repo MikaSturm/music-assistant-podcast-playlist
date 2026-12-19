@@ -15,6 +15,7 @@ A Music Assistant plugin that maintains a library playlist of new, unfinished ep
 - **Per-podcast ordering**: A main **Default add position** setting (bottom by default) controls where new episodes go; each podcast can override it with its own **Add position** choice (Default = use the main setting, top = moved above existing content, bottom = appended).
 - **Per-podcast playlist**: Each podcast can sync into a different playlist instead of the main playlist - to manage multiple playlists for different podcast topics.
 - **Automatic cleanup**: Episodes are removed from the managed playlists when they are played to completion. Finish detection reads Music Assistant's playlog every 15 minutes (the same cycle as the episode refresh), so it works via playback, the "Mark as played" action, and even for episodes finished while the plugin was not running. A real-time playback hook additionally removes episodes instantly when the server supports it.
+- **Automatic cover art**: Managed playlists get a collage cover generated from the selected podcasts' artwork, regenerated when the lineup or cover art changes. Artwork you set yourself on a playlist is never overridden.
 
 > **Note on "scrobble":** the plugin's manifest declares the `scrobble` capability so that Music Assistant sends it playback progress reports. These reports are used only to detect when an episode has been played to completion, so it can be removed from the playlist. The plugin does not scrobble your listening history to any external service.
 
