@@ -10,11 +10,32 @@
     },
     "managed_playlist": {
       "label": "Managed playlist",
-      "description": "Select which playlist to manage. Only compatible playlists (builtin provider, editable, supporting podcast episodes) are listed. Choose 'Create New' to create a fresh playlist."
+      "description": "Select which playlist to manage. Only compatible playlists (builtin provider, editable, supporting podcast episodes) are listed. Choose 'Create New' to create a fresh playlist. Per-podcast settings can override this.",
+      "options": {
+        "create_new": "Create New"
+      }
     },
     "default_add_position": {
       "label": "Default add position",
-      "description": "Where new episodes are added by default: bottom (oldest first, appended) or top (newest first, moved above existing content). Per-podcast settings can override this."
+      "description": "Where new episodes are added by default: bottom (to play older episodes first) or top (to play newer episodes first). Per-podcast settings can override this.",
+      "options": {
+        "bottom": "Bottom (oldest first)",
+        "top": "Top (newest first)"
+      }
+    },
+    "podcast_add_position": {
+      "label": "Add position: {0}",
+      "options": {
+        "default": "Default (use main setting)",
+        "top": "Top (newest first)",
+        "bottom": "Bottom (oldest first)"
+      }
+    },
+    "podcast_playlist": {
+      "label": "Playlist: {0}",
+      "options": {
+        "default": "Default"
+      }
     }
   },
   "config_categories": {

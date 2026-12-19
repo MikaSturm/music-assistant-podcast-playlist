@@ -1,15 +1,8 @@
 {
-  "background_task": {
-    "refresh_podcast_episodes": "Podcast-Episoden aktualisieren"
-  },
   "config_entries": {
     "podcasts": {
       "label": "Podcasts",
       "description": "Wähle die Podcasts aus deiner Mediathek aus, die auf neue Episoden überwacht werden sollen."
-    },
-    "refresh_interval": {
-      "label": "Aktualisierungsintervall (Stunden)",
-      "description": "Wie oft die ausgewählten Podcasts auf neue Episoden geprüft werden."
     },
     "initial_episode_limit": {
       "label": "Limit für anfängliche Episoden",

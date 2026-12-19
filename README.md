@@ -2,7 +2,7 @@
 
 > [!WARNING]
 > **Beta version — expect bugs and breaking changes.**
-> This plugin is in early development. It has only been tested against a Music Assistant dev server so far.
+> This plugin is in early development and only tested by the developer so far.
 
 A Music Assistant plugin that maintains a library playlist of new, unfinished episodes from selected podcasts. New episodes are automatically added to the playlist, and finished episodes are automatically removed.
 
@@ -60,7 +60,6 @@ The following features have caveats in this version:
 | Feature | Status |
 | --- | --- |
 | **Manual additions** | Episodes you add to a managed playlist yourself are only removed once they are finished *after* the plugin has seen them in the playlist. Re-adding an already finished episode (to re-listen) is respected and never auto-removed. If you add an episode and finish it within the same 15-minute cycle, removal is delayed by one cycle to protect quick re-adds. |
-| **Community catalog** | Currently being submitted. Manual installation from source is required until it is accepted. |
 
 ## Development
 
