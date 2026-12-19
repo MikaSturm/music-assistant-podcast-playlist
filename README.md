@@ -2,19 +2,19 @@
 
 > [!WARNING]
 > **Beta version — expect bugs and breaking changes.**
-> This plugin is in early development and only tested by the developer so far.
+> This plugin is in early development. It has only been tested against a Music Assistant dev server so far.
 
 A Music Assistant plugin that maintains a library playlist of new, unfinished episodes from selected podcasts. New episodes are automatically added to the playlist, and finished episodes are automatically removed.
 
 ## Features
 
-- **Automatic episode tracking**: Monitors selected podcasts for new episodes on a configurable schedule.
+- **Automatic episode tracking**: Monitors selected podcasts for new episodes on a fixed 15-minute cycle (aligned with Music Assistant's own listing cache).
 - **Library playlist**: Maintains real Music Assistant library playlists containing only unfinished episodes from your selected podcasts.
 - **Podcast picker**: Select podcasts from your Music Assistant library via a graphical multi-select dropdown.
 - **Initial episode limit**: When a new podcast is added, only its most recent unfinished episodes are added (configurable) instead of its entire history.
 - **Per-podcast ordering**: A main **Default add position** setting (bottom by default) controls where new episodes go; each podcast can override it with its own **Add position** choice (Default = use the main setting, top = moved above existing content, bottom = appended).
 - **Per-podcast playlist**: Each podcast can sync into a different playlist instead of the main playlist - to manage multiple playlists for different podcast topics.
-- **Automatic cleanup**: Episodes are removed from the managed playlists when they are played to completion.
+- **Automatic cleanup**: Episodes are removed from the managed playlists when they are played to completion. Finish detection reads Music Assistant's playlog every 15 minutes (the same cycle as the episode refresh), so it works via playback, the "Mark as played" action, and even for episodes finished while the plugin was not running. A real-time playback hook additionally removes episodes instantly when the server supports it.
 
 > **Note on "scrobble":** the plugin's manifest declares the `scrobble` capability so that Music Assistant sends it playback progress reports. These reports are used only to detect when an episode has been played to completion, so it can be removed from the playlist. The plugin does not scrobble your listening history to any external service.
 
@@ -34,7 +34,6 @@ After adding the plugin, configure it under **Settings → Plugins → Podcast P
 | **Default add position** | Main setting for where new episodes are added: **bottom** (oldest first, appended at the end) or **top** (newest first, moved above existing content). Per-podcast settings can override this. | Bottom |
 | **Add position** (per podcast) | After selecting podcasts, each one gets its own **Add position** setting under "Per-podcast options": **Default** (use the main setting), **top** (newest first — moved to the top of the playlist) or **bottom** (oldest first — appended at the end). Reopen the settings page after selecting podcasts to see these entries. | Default |
 | **Playlist** (per podcast) | Each podcast also gets a **Playlist** dropdown under "Per-podcast options": **Default** routes its episodes to the main managed playlist, or pick a specific compatible playlist to route that podcast's episodes elsewhere. | Default |
-| **Refresh interval** | How often to check for new episodes, in hours. | 1 |
 | **Initial episode limit** | When a new podcast is added, only this many of its most recent unfinished episodes are added to the playlist instead of its entire history. Episodes beyond the limit are marked as known and never added later. | 5 |
 | **Managed playlist** | Dropdown to select which playlist the plugin manages. Lists **Create New** plus all compatible playlists (builtin provider, editable, supporting podcast episodes) — incompatible playlists are never offered. Changing the selection takes effect on the next refresh. When the plugin creates a playlist (or already manages one while the setting is on Create New), the setting automatically switches to that playlist. | Create New |
 
@@ -60,7 +59,8 @@ The following features have caveats in this version:
 
 | Feature | Status |
 | --- | --- |
-| **Offline finish detection** | Episodes finished while the plugin is not running are not automatically removed from the library playlist, because the event of finishing them triggers the removal.<br/>Reason: Constantly removing all finished episodes would also remove previously finished episodes that the user added manually for listening to them again. It would be confusing if they just vanished shortly after adding them.<br/>Ideas for for different solutions to this problem are welcome |
+| **Manual additions** | Episodes you add to a managed playlist yourself are only removed once they are finished *after* the plugin has seen them in the playlist. Re-adding an already finished episode (to re-listen) is respected and never auto-removed. If you add an episode and finish it within the same 15-minute cycle, removal is delayed by one cycle to protect quick re-adds. |
+| **Community catalog** | Currently being submitted. Manual installation from source is required until it is accepted. |
 
 ## Development
 

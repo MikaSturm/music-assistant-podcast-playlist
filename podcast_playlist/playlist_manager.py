@@ -7,6 +7,7 @@ playlist of unfinished episodes, and detecting finished episodes.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -112,30 +113,39 @@ class PlaylistManager:
         )
 
     async def refresh(self) -> None:
-        """Refresh episodes from all selected podcasts."""
+        """Run one unified refresh: new episodes, playlist sync, finish check.
+
+        Runs on a fixed 15-minute loop (aligned with MA's listing cache).
+        The playlog finish check runs at the end of every run, outside the
+        state lock, so finished episodes are removed even when no podcasts
+        are configured or the episode fetch fails.
+        """
         async with self._lock:
             self.logger.debug("Starting podcast episode refresh")
 
             podcast_uris = self._get_configured_podcast_uris()
             if not podcast_uris:
-                self.logger.debug("No podcasts configured, skipping refresh")
-                return
+                self.logger.debug("No podcasts configured, skipping episode refresh")
+            else:
+                for podcast_uri in podcast_uris:
+                    try:
+                        await self._refresh_podcast(podcast_uri)
+                    except Exception as err:
+                        self.logger.warning("Failed to refresh podcast %s: %s", podcast_uri, err)
 
-            for podcast_uri in podcast_uris:
-                try:
-                    await self._refresh_podcast(podcast_uri)
-                except Exception as err:
-                    self.logger.warning("Failed to refresh podcast %s: %s", podcast_uri, err)
+                # Remove episodes that are marked as fully played
+                await self._remove_finished_episodes()
 
-            # Remove episodes that are marked as fully played
-            await self._remove_finished_episodes()
+                await self._save_state()
 
-            await self._save_state()
+                # Sync tracked episodes to their target playlists
+                await self._sync_library_playlists()
 
-            # Sync tracked episodes to their target playlists
-            await self._sync_library_playlists()
+                self.logger.debug(
+                    "Refresh complete, %d episodes tracked", len(self._state.episodes)
+                )
 
-            self.logger.debug("Refresh complete, %d episodes tracked", len(self._state.episodes))
+        await self.check_finished_episodes()
 
     def _get_configured_podcast_uris(self) -> list[str]:
         """Return the list of configured podcast URIs (library podcasts only).
@@ -294,6 +304,163 @@ class PlaylistManager:
         # Remove from the managed playlists.
         # Done outside the state lock since it involves network I/O.
         await self._remove_from_library_playlists(episode_uri, tracked_podcast_uri)
+
+    async def check_finished_episodes(self) -> None:
+        """Remove finished episodes based on MA's playlog.
+
+        MA records every fully played item in its playlog — via playback,
+        the "mark as played" action, or provider progress syncs. Reading
+        that playlog removes finished episodes even when the real-time
+        playback hook does not fire and even for episodes finished while
+        the plugin was not running (the gap since the persisted
+        ``last_check_at`` is the offline window).
+
+        Removal rules:
+        - Tracked episodes (added by the plugin) are removed when the
+          playlog lists them as fully played, regardless of when the finish
+          happened — the plugin only ever adds unfinished episodes.
+        - Manually added episodes seen at a previous check are removed when
+          they were finished since that check (the finish happened while
+          they were sitting in the playlist).
+        - Manually added episodes seen for the first time with a finish
+          since the previous check are pended for one interval: add and
+          finish fell in the same interval and their order is unknowable.
+          If still fully played at the next check they are removed; if a
+          re-listen cleared the played flag they are kept.
+        - Episodes whose finish predates their add are kept: manual re-adds
+          of already finished episodes (to re-listen) are respected.
+        """
+        now = time.time()
+        async with self._lock:
+            prev_check = self._state.last_check_at
+            tracked_uris = {episode.uri for episode in self._state.episodes}
+            seen = dict(self._state.manual_seen)
+            pending = set(self._state.pending_removal)
+        # First run ever: no window to compare against, only establish
+        # baselines (tracked episodes are still cleaned up via the
+        # unfiltered fully-played query below).
+        window_start = prev_check if prev_check is not None else now
+
+        present = await self._managed_playlist_track_uris()
+        if not tracked_uris and not present and not seen and not pending:
+            async with self._lock:
+                self._state.last_check_at = now
+                await self._save_state()
+            return
+
+        try:
+            finished_since = await self._playlog_fully_played(played_after=window_start)
+            fully_played = await self._playlog_fully_played()
+        except Exception as err:
+            # Do not advance last_check_at: the window must be retried.
+            self.logger.warning("Failed to query playlog for finished episodes: %s", err)
+            return
+
+        remove_tracked: list[str] = []
+        remove_manual: list[str] = []
+        new_seen = dict(seen)
+        new_pending = set(pending)
+
+        for uri in tracked_uris:
+            if uri in fully_played:
+                remove_tracked.append(uri)
+
+        for uri in present - tracked_uris:
+            if uri in pending:
+                if uri in fully_played:
+                    # Still finished and not re-listened since pending.
+                    remove_manual.append(uri)
+                    new_pending.discard(uri)
+                    new_seen.pop(uri, None)
+                else:
+                    # A re-listen cleared the played flag: keep the episode.
+                    new_pending.discard(uri)
+            elif uri in seen:
+                # Seen at a previous check; a finish since then happened
+                # while the episode was sitting in the playlist.
+                if uri in finished_since:
+                    remove_manual.append(uri)
+                    new_seen.pop(uri, None)
+            else:
+                # First sighting. A finish since the previous check may have
+                # happened before or after the add — pend one interval.
+                new_seen[uri] = now
+                if uri in finished_since:
+                    new_pending.add(uri)
+
+        # Drop bookkeeping for episodes that left the managed playlists.
+        for uri in list(new_seen):
+            if uri not in present and uri not in tracked_uris:
+                new_seen.pop(uri)
+        new_pending = {uri for uri in new_pending if uri in present}
+
+        # Apply removals outside the state lock (network I/O). Each method
+        # takes the lock itself where state is mutated.
+        for uri in remove_tracked:
+            self.logger.info("Playlog lists tracked episode as finished, removing: %s", uri)
+            await self.mark_episode_finished(uri)
+        for uri in remove_manual:
+            self.logger.info("Playlog lists manually added episode as finished, removing: %s", uri)
+            await self._remove_from_library_playlists(uri)
+
+        async with self._lock:
+            self._state.manual_seen = new_seen
+            self._state.pending_removal = sorted(new_pending)
+            self._state.last_check_at = now
+            await self._save_state()
+
+    async def _playlog_fully_played(self, played_after: float | None = None) -> set[str]:
+        """Return URIs of podcast episodes MA's playlog lists as fully played.
+
+        With ``played_after`` only episodes finished after that epoch are
+        returned. The playlog API does not expose finish timestamps, so
+        window comparisons are expressed as membership in these queries.
+        """
+        entries = await self.mass.music.recently_played(
+            limit=500,
+            media_types=[MediaType.PODCAST_EPISODE],
+            fully_played_only=True,
+            played_after_timestamp=int(played_after) if played_after is not None else None,
+        )
+        return {entry.uri for entry in entries if entry.uri}
+
+    async def _managed_playlist_track_uris(self) -> set[str]:
+        """Return the track URIs currently present in all managed playlists.
+
+        Never creates playlists: the main playlist is taken from the stored
+        id or the settings selection, per-podcast overrides from their
+        selections. Unresolvable playlists are skipped.
+        """
+        playlist_ids: set[str] = set()
+        main_id = self._state.library_playlist_id
+        if not main_id:
+            choice = str(
+                self.provider.get_config_value(CONF_MANAGED_PLAYLIST, DEFAULT_MANAGED_PLAYLIST)
+            )
+            if choice != MANAGED_PLAYLIST_CREATE_NEW:
+                playlist = await self._resolve_selected_playlist(choice)
+                if playlist is not None:
+                    main_id = str(playlist.item_id)
+        if main_id:
+            playlist_ids.add(main_id)
+        for podcast_uri in self._get_configured_podcast_uris():
+            key = self._get_playlist_choice_for_podcast(podcast_uri)
+            if key == PLAYLIST_DEFAULT:
+                continue
+            playlist = await self._resolve_selected_playlist(key)
+            if playlist is not None:
+                playlist_ids.add(str(playlist.item_id))
+
+        uris: set[str] = set()
+        for playlist_id in playlist_ids:
+            try:
+                tracks = await self.mass.music.playlists.tracks(playlist_id, "library", limit=0)
+                uris.update(track.uri for track in tracks if track.uri)
+            except Exception as err:
+                self.logger.warning(
+                    "Failed to read playlist %s for finish check: %s", playlist_id, err
+                )
+        return uris
 
     def _get_playlist_choice_for_podcast(self, podcast_uri: str) -> str:
         """Return the target playlist key for a podcast.

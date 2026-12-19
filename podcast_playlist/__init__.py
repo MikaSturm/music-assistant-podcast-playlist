@@ -6,10 +6,10 @@ New episodes are automatically added and finished episodes are removed.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, override
 
 from music_assistant.models.plugin import PluginProvider
-from music_assistant_models.background_task import TaskSchedule
 from music_assistant_models.config_entries import ConfigEntry, ConfigValueOption
 from music_assistant_models.enums import ConfigEntryType, MediaType
 from music_assistant_models.media_items import Playlist
@@ -24,17 +24,15 @@ from .const import (
     CONF_MANAGED_PLAYLIST,
     CONF_PLAYLIST_PREFIX,
     CONF_PODCASTS,
-    CONF_REFRESH_INTERVAL,
     DEFAULT_ADD_POSITION,
     DEFAULT_INITIAL_EPISODE_LIMIT,
     DEFAULT_MANAGED_PLAYLIST,
-    DEFAULT_REFRESH_INTERVAL,
     INITIAL_EPISODE_LIMIT_MAX,
     INITIAL_EPISODE_LIMIT_MIN,
     MANAGED_PLAYLIST_CREATE_NEW,
     PLAYLIST_DEFAULT,
-    REFRESH_INTERVAL_MAX,
-    REFRESH_INTERVAL_MIN,
+    REFRESH_INTERVAL_SECONDS,
+    REFRESH_RUN_TIMEOUT_SECONDS,
     SUPPORTED_FEATURES,
 )
 from .playlist_manager import PlaylistManager, is_compatible_playlist
@@ -91,15 +89,6 @@ class PodcastPlaylistProvider(PluginProvider):
         # Global settings
         entries.append(
             ConfigEntry(
-                key=CONF_REFRESH_INTERVAL,
-                type=ConfigEntryType.INTEGER,
-                range=(REFRESH_INTERVAL_MIN, REFRESH_INTERVAL_MAX),
-                default_value=DEFAULT_REFRESH_INTERVAL,
-                category="playlist_options",
-            ),
-        )
-        entries.append(
-            ConfigEntry(
                 key=CONF_INITIAL_EPISODE_LIMIT,
                 type=ConfigEntryType.INTEGER,
                 range=(INITIAL_EPISODE_LIMIT_MIN, INITIAL_EPISODE_LIMIT_MAX),
@@ -112,7 +101,7 @@ class PodcastPlaylistProvider(PluginProvider):
                 key=CONF_MANAGED_PLAYLIST,
                 type=ConfigEntryType.STRING,
                 options=[
-                    ConfigValueOption(value=MANAGED_PLAYLIST_CREATE_NEW),
+                    ConfigValueOption(value=MANAGED_PLAYLIST_CREATE_NEW, title="Create New"),
                     *playlist_options,
                 ],
                 default_value=DEFAULT_MANAGED_PLAYLIST,
@@ -124,8 +113,8 @@ class PodcastPlaylistProvider(PluginProvider):
                 key=CONF_DEFAULT_ADD_POSITION,
                 type=ConfigEntryType.STRING,
                 options=[
-                    ConfigValueOption(ADD_POSITION_BOTTOM),
-                    ConfigValueOption(ADD_POSITION_TOP),
+                    ConfigValueOption(ADD_POSITION_BOTTOM, title="Bottom (oldest first)"),
+                    ConfigValueOption(ADD_POSITION_TOP, title="Top (newest first)"),
                 ],
                 default_value=DEFAULT_ADD_POSITION,
                 category="playlist_options",
@@ -147,14 +136,15 @@ class PodcastPlaylistProvider(PluginProvider):
                         key=f"{CONF_ADD_POSITION_PREFIX}{uri_str}",
                         type=ConfigEntryType.STRING,
                         options=[
-                            ConfigValueOption(ADD_POSITION_DEFAULT),
-                            ConfigValueOption(ADD_POSITION_TOP),
-                            ConfigValueOption(ADD_POSITION_BOTTOM),
+                            ConfigValueOption(
+                                ADD_POSITION_DEFAULT, title="Default (use main setting)"
+                            ),
+                            ConfigValueOption(ADD_POSITION_TOP, title="Top (newest first)"),
+                            ConfigValueOption(ADD_POSITION_BOTTOM, title="Bottom (oldest first)"),
                         ],
                         default_value=ADD_POSITION_DEFAULT,
                         category="podcast_options",
-                        translation_key="podcast_add_position",
-                        translation_params=[podcast_name],
+                        label=f"Add position: {podcast_name}",
                     ),
                 )
                 entries.append(
@@ -162,13 +152,12 @@ class PodcastPlaylistProvider(PluginProvider):
                         key=f"{CONF_PLAYLIST_PREFIX}{uri_str}",
                         type=ConfigEntryType.STRING,
                         options=[
-                            ConfigValueOption(value=PLAYLIST_DEFAULT),
+                            ConfigValueOption(value=PLAYLIST_DEFAULT, title="Default"),
                             *playlist_options,
                         ],
                         default_value=PLAYLIST_DEFAULT,
                         category="podcast_options",
-                        translation_key="podcast_playlist",
-                        translation_params=[podcast_name],
+                        label=f"Playlist: {podcast_name}",
                     ),
                 )
 
@@ -218,41 +207,53 @@ class PodcastPlaylistProvider(PluginProvider):
         await self.playlist_manager.initialize()
 
     async def loaded_in_mass(self) -> None:
-        """Register the scheduled refresh task and trigger an initial refresh."""
-        refresh_interval = int(
-            self.get_config_value(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL)
-        )
-        task_id = f"refresh_{self.instance_id}"
+        """Start the unified refresh loop (new episodes + finish check).
+
+        The loop runs every REFRESH_INTERVAL_SECONDS via a self-rescheduling
+        call_later chain: MA's task scheduler only supports hourly+ schedules,
+        and the interval is aligned with MA's own 15-minute listing cache.
+        A chain also has no persisted task state, so config reloads cannot
+        suppress the first run (the old registered-task reload bug).
+        """
         self.logger.debug(
-            "Registering podcast refresh task %s (every %d hours)", task_id, refresh_interval
+            "Starting podcast refresh loop (every %d seconds)", REFRESH_INTERVAL_SECONDS
         )
-        self.mass.tasks.register_scheduled_task(
-            task_id=task_id,
-            name="Refresh podcast episodes",
-            handler=self.playlist_manager.refresh,
-            schedule=TaskSchedule.hourly(every=refresh_interval),
-            initial_delay=10,
-            translation_key="refresh_podcast_episodes",
-            translation_owner=self.translation_owner,
-        )
-        # The scheduled task's initial_delay is ignored when persisted state
-        # from a previous run exists (e.g. after a config reload). Trigger an
-        # immediate refresh so new configs take effect right away.
         self.mass.call_later(
             5,
-            self.playlist_manager.refresh,
-            task_id=f"initial_refresh_{self.instance_id}",
+            self._refresh_loop,
+            task_id=f"refresh_{self.instance_id}",
         )
+
+    async def _refresh_loop(self) -> None:
+        """Run one unified refresh and reschedule the loop.
+
+        The reschedule happens in ``finally`` so a failing run cannot break
+        the chain, and the run is bounded by a watchdog timeout so a hung
+        run (e.g. a stalled network call) cannot stall the loop either.
+        """
+        try:
+            async with asyncio.timeout(REFRESH_RUN_TIMEOUT_SECONDS):
+                await self.playlist_manager.refresh()
+        except TimeoutError:
+            self.logger.warning(
+                "Refresh run exceeded %d seconds, aborted; next run stays scheduled",
+                REFRESH_RUN_TIMEOUT_SECONDS,
+            )
+        except Exception as err:
+            self.logger.warning("Refresh run failed: %s", err)
+        finally:
+            if not self.unloading:
+                self.mass.call_later(
+                    REFRESH_INTERVAL_SECONDS,
+                    self._refresh_loop,
+                    task_id=f"refresh_{self.instance_id}",
+                )
 
     @override
     async def unload(self, is_removed: bool = False) -> None:
-        """Unregister the refresh task, cancel pending refresh and clear state on removal."""
-        self.logger.debug("Unregistering podcast refresh task (removed=%s)", is_removed)
-        self.mass.tasks.unregister_scheduled_task(
-            f"refresh_{self.instance_id}",
-            clear_persisted_state=is_removed,
-        )
-        self.mass.cancel_timer(f"initial_refresh_{self.instance_id}")
+        """Cancel the refresh loop and clear state on removal."""
+        self.logger.debug("Stopping podcast refresh loop (removed=%s)", is_removed)
+        self.mass.cancel_timer(f"refresh_{self.instance_id}")
         if is_removed and hasattr(self, "playlist_manager"):
             # Delete the persisted state so a reinstall starts fresh
             # instead of resurrecting the previous instance's episodes.

@@ -46,3 +46,17 @@ class PlaylistState(DataClassDictMixin):
     # Last seen value of the managed-playlist setting, used to detect
     # when the user changes the selection (so the new choice takes effect)
     playlist_choice: str | None = None
+    # Epoch of the last playlog finish check. Used as the window start for
+    # "finished since the previous check" queries; across restarts the gap
+    # since this timestamp is the time the plugin was offline.
+    last_check_at: float | None = None
+    # First-sighting time (epoch) of manually added episodes found in managed
+    # playlists. Compared against playlog finish times to tell "finished
+    # after it was added" (remove) from "added after it was finished"
+    # (manual re-add for re-listening, keep).
+    manual_seen: dict[str, float] = field(default_factory=dict)
+    # Manually added episodes whose add and finish fell within the same check
+    # interval (order unknowable). Removal is pended one interval: if the
+    # episode is still fully played at the next check it is removed, if a
+    # re-listen cleared the played flag it is kept.
+    pending_removal: list[str] = field(default_factory=list)

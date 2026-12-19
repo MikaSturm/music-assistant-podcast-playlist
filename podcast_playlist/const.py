@@ -12,7 +12,6 @@ SUPPORTED_FEATURES = {
 
 # Config keys
 CONF_PODCASTS = "podcasts"
-CONF_REFRESH_INTERVAL = "refresh_interval"
 CONF_INITIAL_EPISODE_LIMIT = "initial_episode_limit"
 CONF_MANAGED_PLAYLIST = "managed_playlist"
 CONF_DEFAULT_ADD_POSITION = "default_add_position"
@@ -44,13 +43,22 @@ MANAGED_PLAYLIST_CREATE_NEW = "create_new"
 
 # Defaults
 DEFAULT_ADD_POSITION = ADD_POSITION_BOTTOM
-DEFAULT_REFRESH_INTERVAL = 1  # hours
 DEFAULT_INITIAL_EPISODE_LIMIT = 5
 DEFAULT_MANAGED_PLAYLIST = MANAGED_PLAYLIST_CREATE_NEW
 
-# Refresh interval bounds (in hours)
-REFRESH_INTERVAL_MIN = 1
-REFRESH_INTERVAL_MAX = 24
+# Interval of the unified refresh run (new-episode refresh + playlog finish
+# check), in seconds. Aligned with MA's own listing cache expiration
+# (LISTING_CACHE_EXPIRATION = 15 min): a run sees a fresh episode listing,
+# and runs are cheap (local DB reads; provider fetches are bounded by that
+# same cache). MA's task scheduler only supports hourly+ schedules, so the
+# loop uses a self-rescheduling call_later chain instead of a registered
+# task. Not configurable: a fixed interval keeps behavior predictable.
+REFRESH_INTERVAL_SECONDS = 15 * 60
+
+# Watchdog timeout for a single refresh run, in seconds. Bounds a hung run
+# (e.g. a stalled network call) so it cannot stall the refresh loop; the
+# next run stays scheduled regardless. Must stay below the interval.
+REFRESH_RUN_TIMEOUT_SECONDS = 5 * 60
 
 # Initial episode limit bounds (episodes added when a new podcast is added)
 INITIAL_EPISODE_LIMIT_MIN = 1

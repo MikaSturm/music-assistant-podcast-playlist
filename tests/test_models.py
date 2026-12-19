@@ -11,13 +11,12 @@ from podcast_playlist.const import (
     CONF_INITIAL_EPISODE_LIMIT,
     CONF_MANAGED_PLAYLIST,
     CONF_PODCASTS,
-    CONF_REFRESH_INTERVAL,
     DEFAULT_ADD_POSITION,
     DEFAULT_INITIAL_EPISODE_LIMIT,
     DEFAULT_MANAGED_PLAYLIST,
-    DEFAULT_REFRESH_INTERVAL,
     LIBRARY_PLAYLIST_NAME,
     MANAGED_PLAYLIST_CREATE_NEW,
+    REFRESH_INTERVAL_SECONDS,
 )
 from podcast_playlist.models import PlaylistState, PodcastState, TrackedEpisode
 
@@ -90,13 +89,12 @@ def test_const_values() -> None:
     assert ADD_POSITION_BOTTOM == "bottom"
     assert ADD_POSITION_DEFAULT == "default"
     assert DEFAULT_ADD_POSITION == ADD_POSITION_BOTTOM
-    assert DEFAULT_REFRESH_INTERVAL == 1
+    assert REFRESH_INTERVAL_SECONDS == 15 * 60
     assert DEFAULT_INITIAL_EPISODE_LIMIT == 5
     assert LIBRARY_PLAYLIST_NAME == "Podcast Playlist"
     assert CONF_PODCASTS == "podcasts"
     assert CONF_ADD_POSITION_PREFIX == "add_position_"
     assert CONF_DEFAULT_ADD_POSITION == "default_add_position"
-    assert CONF_REFRESH_INTERVAL == "refresh_interval"
     assert CONF_INITIAL_EPISODE_LIMIT == "initial_episode_limit"
     assert CONF_MANAGED_PLAYLIST == "managed_playlist"
     assert MANAGED_PLAYLIST_CREATE_NEW == "create_new"
