@@ -78,6 +78,90 @@ async def test_removal_skips_when_episode_not_in_playlist() -> None:
         return_value=[SimpleNamespace(uri="uri://a", position=1)]
     )
 
-    await mgr._remove_from_library_playlists(EPISODE_URI)
+    result = await mgr._remove_from_library_playlists(EPISODE_URI)
 
+    assert result is True
     mgr.mass.music.playlists.remove_playlist_tracks.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_removal_reports_failure() -> None:
+    """A failing remove_playlist_tracks call makes the removal report False."""
+    mgr = _manager()
+    mgr.mass.music.playlists.tracks = AsyncMock(
+        return_value=[SimpleNamespace(uri=EPISODE_URI, position=1)]
+    )
+    mgr.mass.music.playlists.remove_playlist_tracks = AsyncMock(
+        side_effect=Exception("playlist changed since it was listed")
+    )
+
+    result = await mgr._remove_from_library_playlists(EPISODE_URI)
+
+    assert result is False
+
+
+@pytest.mark.asyncio
+async def test_mark_finished_records_failed_removal_for_retry() -> None:
+    """A failed playlist removal is recorded in pending_playlist_removal."""
+    mgr = _manager()
+    mgr._remove_from_library_playlists = AsyncMock(return_value=False)  # type: ignore[method-assign]
+
+    await mgr.mark_episode_finished(EPISODE_URI)
+
+    assert mgr._state.pending_playlist_removal == [EPISODE_URI]
+
+
+@pytest.mark.asyncio
+async def test_mark_finished_successful_removal_not_recorded() -> None:
+    """A successful playlist removal is not added to the retry list."""
+    mgr = _manager()
+    mgr._remove_from_library_playlists = AsyncMock(return_value=True)  # type: ignore[method-assign]
+
+    await mgr.mark_episode_finished(EPISODE_URI)
+
+    assert mgr._state.pending_playlist_removal == []
+
+
+@pytest.mark.asyncio
+async def test_finish_check_retries_failed_removal() -> None:
+    """A pending retry is re-attempted and dropped once it succeeds."""
+    mgr = _manager()
+    mgr._state.pending_playlist_removal = [EPISODE_URI]
+    mgr._managed_playlist_track_uris = AsyncMock(return_value={EPISODE_URI})  # type: ignore[method-assign]
+    # finished_since (windowed query) empty, fully_played (unfiltered) contains the episode
+    mgr._playlog_fully_played = AsyncMock(side_effect=[set(), {EPISODE_URI}])  # type: ignore[method-assign]
+    mgr._remove_from_library_playlists = AsyncMock(return_value=True)  # type: ignore[method-assign]
+
+    await mgr.check_finished_episodes()
+
+    mgr._remove_from_library_playlists.assert_awaited_once_with(EPISODE_URI)
+    assert mgr._state.pending_playlist_removal == []
+
+
+@pytest.mark.asyncio
+async def test_finish_check_retry_kept_on_failure() -> None:
+    """A pending retry stays in the list while the removal keeps failing."""
+    mgr = _manager()
+    mgr._state.pending_playlist_removal = [EPISODE_URI]
+    mgr._managed_playlist_track_uris = AsyncMock(return_value={EPISODE_URI})  # type: ignore[method-assign]
+    mgr._playlog_fully_played = AsyncMock(side_effect=[set(), {EPISODE_URI}])  # type: ignore[method-assign]
+    mgr._remove_from_library_playlists = AsyncMock(return_value=False)  # type: ignore[method-assign]
+
+    await mgr.check_finished_episodes()
+
+    assert mgr._state.pending_playlist_removal == [EPISODE_URI]
+
+
+@pytest.mark.asyncio
+async def test_finish_check_drops_relistened_retry() -> None:
+    """A re-listen (played flag cleared) drops the retry without removing."""
+    mgr = _manager()
+    mgr._state.pending_playlist_removal = [EPISODE_URI]
+    mgr._managed_playlist_track_uris = AsyncMock(return_value={EPISODE_URI})  # type: ignore[method-assign]
+    mgr._playlog_fully_played = AsyncMock(side_effect=[set(), set()])  # type: ignore[method-assign]
+    mgr._remove_from_library_playlists = AsyncMock(return_value=True)  # type: ignore[method-assign]
+
+    await mgr.check_finished_episodes()
+
+    mgr._remove_from_library_playlists.assert_not_called()
+    assert mgr._state.pending_playlist_removal == []

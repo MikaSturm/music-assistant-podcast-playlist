@@ -325,7 +325,14 @@ class PlaylistManager:
 
         # Remove from the managed playlists.
         # Done outside the state lock since it involves network I/O.
-        await self._remove_from_library_playlists(episode_uri, tracked_podcast_uri)
+        if not await self._remove_from_library_playlists(episode_uri, tracked_podcast_uri):
+            # Record the failure so the finish check retries the removal
+            # until it succeeds — otherwise the episode would stay in the
+            # playlist forever while our state no longer tracks it.
+            async with self._lock:
+                if episode_uri not in self._state.pending_playlist_removal:
+                    self._state.pending_playlist_removal.append(episode_uri)
+                await self._save_state()
 
     async def check_finished_episodes(self) -> None:
         """Remove finished episodes based on MA's playlog.
@@ -351,6 +358,9 @@ class PlaylistManager:
           re-listen cleared the played flag they are kept.
         - Episodes whose finish predates their add are kept: manual re-adds
           of already finished episodes (to re-listen) are respected.
+        - Episodes whose playlist removal previously failed are retried on
+          every check until the removal succeeds; a re-listen (played flag
+          cleared) drops them from the retry list and keeps them.
         """
         now = time.time()
         async with self._lock:
@@ -358,13 +368,14 @@ class PlaylistManager:
             tracked_uris = {episode.uri for episode in self._state.episodes}
             seen = dict(self._state.manual_seen)
             pending = set(self._state.pending_removal)
+            retry_uris = list(self._state.pending_playlist_removal)
         # First run ever: no window to compare against, only establish
         # baselines (tracked episodes are still cleaned up via the
         # unfiltered fully-played query below).
         window_start = prev_check if prev_check is not None else now
 
         present = await self._managed_playlist_track_uris()
-        if not tracked_uris and not present and not seen and not pending:
+        if not tracked_uris and not present and not seen and not pending and not retry_uris:
             async with self._lock:
                 self._state.last_check_at = now
                 await self._save_state()
@@ -377,6 +388,25 @@ class PlaylistManager:
             # Do not advance last_check_at: the window must be retried.
             self.logger.warning("Failed to query playlog for finished episodes: %s", err)
             return
+
+        # Retry playlist removals that previously failed. Episodes that are
+        # no longer fully played were re-listened in the meantime: drop them
+        # from the retry list and keep them in the playlist.
+        if retry_uris:
+            dropped: list[str] = []
+            for uri in retry_uris:
+                if uri not in fully_played:
+                    dropped.append(uri)
+                    continue
+                self.logger.info("Retrying failed playlist removal: %s", uri)
+                if await self._remove_from_library_playlists(uri):
+                    dropped.append(uri)
+            if dropped:
+                async with self._lock:
+                    self._state.pending_playlist_removal = [
+                        uri for uri in self._state.pending_playlist_removal if uri not in dropped
+                    ]
+                    await self._save_state()
 
         remove_tracked: list[str] = []
         remove_manual: list[str] = []
@@ -423,7 +453,11 @@ class PlaylistManager:
             await self.mark_episode_finished(uri)
         for uri in remove_manual:
             self.logger.info("Playlog lists manually added episode as finished, removing: %s", uri)
-            await self._remove_from_library_playlists(uri)
+            if not await self._remove_from_library_playlists(uri):
+                async with self._lock:
+                    if uri not in self._state.pending_playlist_removal:
+                        self._state.pending_playlist_removal.append(uri)
+                    await self._save_state()
 
         async with self._lock:
             self._state.manual_seen = new_seen
@@ -677,14 +711,20 @@ class PlaylistManager:
 
     async def _remove_from_library_playlists(
         self, episode_uri: str, podcast_uri: str | None = None
-    ) -> None:
-        """Remove an episode from every managed playlist that contains it."""
+    ) -> bool:
+        """Remove an episode from every managed playlist that contains it.
+
+        Returns True when every removal succeeded (or the episode was not
+        present in any managed playlist), False when at least one removal
+        failed — callers record the uri for retry in that case.
+        """
         keys = {PLAYLIST_DEFAULT}
         for uri in self._get_configured_podcast_uris():
             keys.add(self._get_playlist_choice_for_podcast(uri))
         if podcast_uri:
             keys.add(self._get_playlist_choice_for_podcast(podcast_uri))
 
+        all_removed = True
         for key in keys:
             try:
                 playlist = await self._resolve_removal_target(key)
@@ -718,6 +758,8 @@ class PlaylistManager:
                     )
             except Exception as err:
                 self.logger.warning("Failed to remove episode from playlist: %s", err)
+                all_removed = False
+        return all_removed
 
     async def _sync_library_playlists(self) -> None:
         """Sync tracked episodes to their target playlists.

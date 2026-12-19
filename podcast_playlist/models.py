@@ -63,6 +63,11 @@ class PlaylistState(DataClassDictMixin):
     # episode is still fully played at the next check it is removed, if a
     # re-listen cleared the played flag it is kept.
     pending_removal: list[str] = field(default_factory=list)
+    # Episodes whose removal from the managed playlists failed (e.g. the
+    # playlist changed between listing and removal). Retried on every finish
+    # check until the removal succeeds; dropped when a re-listen cleared the
+    # played flag (the re-listen is respected).
+    pending_playlist_removal: list[str] = field(default_factory=list)
     # Maps playlist item_id → fingerprint of the lineup/artwork the current
     # cover was generated from, so covers are only regenerated when the
     # configured podcasts or their cover art changed.
